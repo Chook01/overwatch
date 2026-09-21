@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { auth } from "@/auth";
-import { listOrders, PbError } from "@/lib/pocketbase";
+import { listAllOrders, PbError } from "@/lib/pocketbase";
 import { count, ORDERS, parsePb, timeAgo } from "@/lib/date";
 import { LOCATION_LABEL, STATUS_LABEL, STATUS_ORDER } from "@/lib/labels";
 import { StatusPill } from "@/components/StatusPill";
@@ -19,7 +19,8 @@ export default async function StatistikaPage(props: PageProps<"/statistika">) {
 
   let all: Order[];
   try {
-    all = await listOrders(session?.user?.pbToken);
+    // Counting across the whole register needs every record, not a page.
+    all = await listAllOrders(session?.user?.pbToken);
   } catch (error) {
     return (
       <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-400">

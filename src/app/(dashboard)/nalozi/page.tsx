@@ -1,35 +1,62 @@
 import Link from "next/link";
 import { auth } from "@/auth";
-import { listOrders } from "@/lib/pocketbase";
-import { PbError } from "@/lib/pocketbase";
+import { listOrders, PbError, type OrderQuery } from "@/lib/pocketbase";
 import { count, ORDERS } from "@/lib/date";
-import { OrdersView } from "./OrdersView";
+import { LOCATION_LABEL, STATUS_ORDER } from "@/lib/labels";
+import type { OrderLocation, OrderStatus } from "@/lib/types";
+import { OrdersFilters } from "./OrdersFilters";
+import { OrdersResults } from "./OrdersResults";
 
-export default async function NaloziPage() {
+const PER_PAGE = 50;
+
+const STATUS_VALUES = new Set<string>([...STATUS_ORDER, "active", "all"]);
+const LOCATION_VALUES = new Set<string>(Object.keys(LOCATION_LABEL));
+
+function one(value: string | string[] | undefined): string {
+  return (Array.isArray(value) ? value[0] : value) ?? "";
+}
+
+export default async function NaloziPage(props: PageProps<"/nalozi">) {
+  const params = await props.searchParams;
+
+  // Anything unrecognised falls back to the default rather than reaching the
+  // filter string — the query is built from these values.
+  const rawStatus = one(params.status);
+  const status = STATUS_VALUES.has(rawStatus) ? rawStatus : "active";
+  const rawLocation = one(params.lokacija);
+  const location = LOCATION_VALUES.has(rawLocation) ? rawLocation : "";
+  const search = one(params.q).slice(0, 200);
+  const page = Math.max(1, Number.parseInt(one(params.stranica), 10) || 1);
+
   const session = await auth();
 
-  let orders;
+  const query: OrderQuery = {
+    // "all" is the interface's word for no status clause at all.
+    status: status === "all" ? "" : (status as OrderStatus | "active"),
+    location: location as OrderLocation | "",
+    search,
+    page,
+    perPage: PER_PAGE,
+    // An account limited to its own orders is filtered by PocketBase, not
+    // after the fact, so the totals and paging stay honest.
+    createdBy: session?.user?.selfOnly ? session.user.id : undefined,
+  };
+
+  let result;
   try {
-    orders = await listOrders(session?.user?.pbToken);
+    result = await listOrders(query, session?.user?.pbToken);
   } catch (error) {
-    const message =
-      error instanceof PbError
-        ? error.message
-        : "PocketBase nije dostupan na " + (process.env.NEXT_PUBLIC_PB_URL ?? "");
     return (
       <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-400">
         <p className="font-medium">Nalozi se ne mogu dohvatiti.</p>
-        <p className="mt-1">{message}</p>
+        <p className="mt-1">
+          {error instanceof PbError
+            ? error.message
+            : `PocketBase nije dostupan na ${process.env.NEXT_PUBLIC_PB_URL ?? ""}`}
+        </p>
       </div>
     );
   }
-
-  // Orders the signed-in account may not see are dropped here rather than in
-  // the view, so the count under the filters matches what is listed.
-  const visible =
-    session?.user?.selfOnly && session.user.id
-      ? orders.filter((order) => order.createdBy === session.user.id)
-      : orders;
 
   return (
     <div className="flex flex-col gap-4">
@@ -37,7 +64,7 @@ export default async function NaloziPage() {
         <div>
           <h1 className="text-xl font-semibold">Nalozi</h1>
           <p className="mt-0.5 text-sm text-stone-500 dark:text-stone-400">
-            Svi aktivni nalozi i arhiva. Klik na klijenta otvara detalj.
+            Zadano su prikazani nalozi koji još nisu plaćeni.
           </p>
         </div>
         <Link
@@ -48,12 +75,23 @@ export default async function NaloziPage() {
         </Link>
       </div>
 
-      {visible.length === 0 ? (
-        <p className="rounded-lg border border-stone-200 bg-white p-6 text-center text-sm text-stone-500 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-400">
-          Nema naloga. {count(0, ORDERS)} u registru.
-        </p>
-      ) : (
-        <OrdersView orders={visible} />
+      <OrdersFilters status={status} location={location} search={search} />
+
+      <p className="text-sm text-stone-500 dark:text-stone-400">
+        {result.totalItems === 0
+          ? "Nijedan nalog ne odgovara filtru."
+          : `Pronađeno ${count(result.totalItems, ORDERS)}` +
+            (result.totalPages > 1
+              ? ` · stranica ${result.page} od ${result.totalPages}`
+              : "")}
+      </p>
+
+      {result.totalItems > 0 && (
+        <OrdersResults
+          orders={result.items}
+          page={result.page}
+          totalPages={result.totalPages}
+        />
       )}
     </div>
   );

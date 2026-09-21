@@ -31,6 +31,12 @@ export interface Order {
   images: string[];
   trackingNumber: string;
   createdBy: string;
+  /**
+   * Display name for `createdBy`, resolved through PocketBase's `expand`.
+   * Empty when the order has no author or when the account is not readable —
+   * the users collection only exposes a record to the account that owns it.
+   */
+  createdByName: string;
   created: string;
   updated: string;
 }

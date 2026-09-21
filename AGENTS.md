@@ -36,10 +36,31 @@ before writing framework code. In particular:
 goes through `normalise()` first, because the restored backup predates two
 fields the live collection has:
 
-- `trackingNumber` and `createdBy` are **absent** on older records, not empty.
+- `trackingNumber` and `createdBy` may be **absent** on older records, not
+  empty. Both exist on the current schema.
 - Some descriptions carry `<p>` / `<br>` from an earlier rich-text field; the
   mobile tracker strips them on read and this app must agree, or the same order
   reads differently on each screen.
+- `createdBy` is resolved to a name through `expand=createdBy`, which comes
+  back **empty** unless the account is readable — the users collection only
+  exposes a row to the account that owns it. Treat the name as optional.
+
+### Scale
+
+The register is past 1,200 orders and ~99% of them are `payment` — finished
+work. Two consequences baked into the design:
+
+- **Filter on the server.** `listOrders()` takes a query and returns one page.
+  A request without a `page` silently returns only the first one, which is how
+  750 records once went missing. `listAllOrders()` walks every page and is for
+  the statistics page only — it must never reach the browser.
+- **Default to unfinished work.** `/nalozi` defaults to `status=active`
+  (everything but `payment`), which is ~16 orders. Listing all 1,250 by default
+  buries the work that actually needs doing.
+
+Search terms are interpolated into a PocketBase filter string, so they go
+through `quote()` first. A client named `O'Brien` is the everyday case; the
+adversarial one is the same mechanism.
 
 Writes replay the user's PocketBase token from the session — the app has no
 credentials of its own and stores no passwords.

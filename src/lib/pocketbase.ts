@@ -62,6 +62,13 @@ const LOCATIONS = new Set<OrderLocation>([
 function normalise(raw: Record<string, unknown>): Order {
   const status = raw.status as OrderStatus;
   const location = raw.location as OrderLocation;
+
+  // PocketBase always sends an `expand` object when asked, but leaves it empty
+  // if the related record is not readable — the users collection hides rows
+  // from everyone but their owner, so this is empty far more often than not.
+  const expanded = (raw.expand as { createdBy?: Partial<PbUser> } | undefined)
+    ?.createdBy;
+
   return {
     id: String(raw.id ?? ""),
     collectionId: String(raw.collectionId ?? ""),
@@ -73,6 +80,7 @@ function normalise(raw: Record<string, unknown>): Order {
     images: Array.isArray(raw.images) ? (raw.images as string[]) : [],
     trackingNumber: String(raw.trackingNumber ?? ""),
     createdBy: String(raw.createdBy ?? ""),
+    createdByName: String(expanded?.name || expanded?.username || ""),
     created: String(raw.created ?? ""),
     updated: String(raw.updated ?? ""),
   };
@@ -108,18 +116,109 @@ export async function login(
   });
 }
 
-export async function listOrders(token?: string): Promise<Order[]> {
-  // 500 covers the whole register comfortably; PocketBase caps perPage anyway.
+/**
+ * PocketBase filter values are interpolated into a query string, so anything
+ * coming from a search box has to be escaped or a stray apostrophe — "D'Angelo"
+ * — either breaks the query or changes what it means.
+ */
+function quote(value: string): string {
+  return `'${value.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
+}
+
+export interface OrderQuery {
+  /** Empty means every status; "active" means anything not yet paid. */
+  status?: OrderStatus | "active" | "";
+  location?: OrderLocation | "";
+  createdBy?: string;
+  search?: string;
+  page?: number;
+  perPage?: number;
+}
+
+function buildOrderFilter(query: OrderQuery): string {
+  const clauses: string[] = [];
+
+  if (query.status === "active") clauses.push("status!='payment'");
+  else if (query.status) clauses.push(`status=${quote(query.status)}`);
+
+  if (query.location) clauses.push(`location=${quote(query.location)}`);
+  if (query.createdBy) clauses.push(`createdBy=${quote(query.createdBy)}`);
+
+  const search = query.search?.trim();
+  if (search) {
+    const q = quote(`%${search}%`);
+    clauses.push(`(client~${q} || description~${q} || trackingNumber~${q})`);
+  }
+
+  return clauses.join(" && ");
+}
+
+export interface OrderPage {
+  items: Order[];
+  page: number;
+  totalPages: number;
+  totalItems: number;
+}
+
+/**
+ * One page of orders, filtered by PocketBase rather than in the browser. The
+ * register is past a thousand records; shipping all of them to the client to
+ * filter there would send half a megabyte on every page load.
+ */
+export async function listOrders(
+  query: OrderQuery = {},
+  token?: string,
+): Promise<OrderPage> {
+  const params = new URLSearchParams({
+    sort: "-updated",
+    page: String(query.page ?? 1),
+    perPage: String(query.perPage ?? 50),
+    expand: "createdBy",
+  });
+
+  const filter = buildOrderFilter(query);
+  if (filter) params.set("filter", filter);
+
   const list = await pb<PbList<Record<string, unknown>>>(
-    "/collections/orders/records?sort=-updated&perPage=500",
+    `/collections/orders/records?${params}`,
     { token },
   );
-  return list.items.map(normalise);
+
+  return {
+    items: list.items.map(normalise),
+    page: list.page,
+    totalPages: list.totalPages,
+    totalItems: list.totalItems,
+  };
+}
+
+/**
+ * Every order, walked page by page. Used only by the statistics page, which
+ * has to count across the whole register — this never reaches the browser.
+ *
+ * PocketBase honours perPage above its default, but a page still has to be
+ * asked for: a single large request silently returns only the first page,
+ * which is how the register quietly lost 750 records.
+ */
+export async function listAllOrders(token?: string): Promise<Order[]> {
+  const perPage = 500;
+  const all: Order[] = [];
+
+  for (let page = 1; ; page++) {
+    const list = await pb<PbList<Record<string, unknown>>>(
+      `/collections/orders/records?sort=-updated&perPage=${perPage}&page=${page}`,
+      { token },
+    );
+    all.push(...list.items.map(normalise));
+    if (page >= list.totalPages || list.items.length === 0) break;
+  }
+
+  return all;
 }
 
 export async function getOrder(id: string, token?: string): Promise<Order> {
   const raw = await pb<Record<string, unknown>>(
-    `/collections/orders/records/${id}`,
+    `/collections/orders/records/${id}?expand=createdBy`,
     { token },
   );
   return normalise(raw);
@@ -151,12 +250,4 @@ export async function deleteOrder(id: string, token?: string): Promise<void> {
     method: "DELETE",
     headers: token ? { Authorization: token } : {},
   });
-}
-
-export async function listUsers(token?: string): Promise<PbUser[]> {
-  const list = await pb<PbList<PbUser>>(
-    "/collections/users/records?perPage=200",
-    { token },
-  );
-  return list.items;
 }

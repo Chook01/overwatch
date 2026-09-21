@@ -261,6 +261,9 @@ export function OrderForm({
               <dl className="flex flex-col gap-2 text-sm">
                 <Row term="Kreirano" value={formatDateTime(order.created)} />
                 <Row term="Ažurirano" value={formatDateTime(order.updated)} />
+                {order.createdByName && (
+                  <Row term="Kreirao" value={order.createdByName} />
+                )}
                 <Row term="Fotografije" value={String(order.images.length)} />
               </dl>
             </div>
