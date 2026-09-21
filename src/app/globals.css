@@ -1,0 +1,48 @@
+@import "tailwindcss";
+
+/* Class-based dark mode so the toggle wins over the OS preference.
+   Tailwind v4's default `dark:` follows prefers-color-scheme only. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  color-scheme: light;
+  --background: #fafaf9;
+  --foreground: #1c1917;
+}
+
+.dark {
+  color-scheme: dark;
+  --background: #0c0a09;
+  --foreground: #e7e5e4;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+
+  /* Brass, read off the Graver Elite mark: #c38f53 is the logo itself, which
+     sits at 400. It is too light to carry text on white, so light mode leans on
+     600/700 and dark mode on 300/400 — the same hue at both ends. */
+  --color-brass-50: #faf6f0;
+  --color-brass-100: #f2e8d8;
+  --color-brass-200: #e5d2b4;
+  --color-brass-300: #dcb27d;
+  --color-brass-400: #c38f53;
+  --color-brass-500: #b07a3e;
+  --color-brass-600: #8a5f2b;
+  --color-brass-700: #74501f;
+  --color-brass-800: #5d4019;
+  --color-brass-900: #3f2c13;
+}
+
+/* Native dropdown popups are drawn by the OS: the <select> itself picks up
+   Tailwind classes, but its <option> list does not, so in dark mode the text
+   inherited light while the popup stayed light. Colour them explicitly. */
+.dark select,
+.dark select option,
+.dark select optgroup {
+  background-color: #1c1917;
+  color: #e7e5e4;
+}
