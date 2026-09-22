@@ -2,7 +2,10 @@
 
 import { useActionState, useState } from "react";
 import type { ClientSettings } from "@/lib/settings";
-import { saveSettings, testExtraction, testShop, type SaveState, type ShopTestState, type TestState } from "./actions";
+import {
+  saveSettings, testExtraction, testShop, testWordPress,
+  type SaveState, type ShopTestState, type TestState, type WpTestState,
+} from "./actions";
 
 const card =
   "rounded-lg border border-stone-200 bg-white p-4 dark:border-stone-700 dark:bg-stone-900";
@@ -20,15 +23,16 @@ Mrkonjić Grad
 Podorugla bb
 065/293-296`;
 
-type Tab = "prepoznavanje" | "trgovina" | "veza";
+type Tab = "prepoznavanje" | "trgovina" | "artikli" | "veza";
 
 export function SettingsTabs({
-  settings, connection, pbUrl, account, defaultPrompt,
+  settings, connection, pbUrl, account, defaultPrompt, defaultProductPrompt,
 }: {
   settings: ClientSettings;
   /** Handed down rather than copied: lib/settings is server-only, and a second
-      copy of the prompt here would drift from the one actually used. */
+      copy of a prompt here would drift from the one actually used. */
   defaultPrompt: string;
+  defaultProductPrompt: string;
   connection: { ok: true; orders: number } | { ok: false; message: string };
   pbUrl: string;
   account: { name: string; username: string; selfOnly: boolean };
@@ -45,6 +49,7 @@ export function SettingsTabs({
         {([
           ["prepoznavanje", "Prepoznavanje iz opisa"],
           ["trgovina", "Web Shop"],
+          ["artikli", "Artikli"],
           ["veza", "Veza i račun"],
         ] as const).map(([id, label]) => (
           <button
@@ -68,6 +73,9 @@ export function SettingsTabs({
         <ExtractionTab settings={settings} defaultPrompt={defaultPrompt} />
       )}
       {tab === "trgovina" && <ShopTab settings={settings} />}
+      {tab === "artikli" && (
+        <ArticlesTab settings={settings} defaultPrompt={defaultProductPrompt} />
+      )}
       {tab === "veza" && (
         <ConnectionTab connection={connection} pbUrl={pbUrl} account={account} />
       )}
@@ -99,6 +107,8 @@ function ExtractionTab({
   return (
     <div className="flex flex-col gap-4">
       <form action={action} className="flex flex-col gap-4">
+        <input type="hidden" name="section" value="prepoznavanje" />
+
         <section className={card}>
           <h2 className={legend}>Servis</h2>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -267,18 +277,7 @@ function ShopTab({ settings }: { settings: ClientSettings }) {
   return (
     <div className="flex flex-col gap-4">
       <form action={action} className="flex flex-col gap-4">
-        {/* The extraction tab's values ride along, because both tabs post to
-            the same action and an omitted field would be read as cleared. */}
-        <input type="hidden" name="baseUrl" value={settings.baseUrl} />
-        <input type="hidden" name="model" value={settings.model} />
-        <input type="hidden" name="prompt" value={settings.prompt} />
-        <input type="hidden" name="temperature" value={settings.temperature} />
-        <input type="hidden" name="batchSize" value={settings.batchSize} />
-        <input type="hidden" name="requestDelayMs" value={settings.requestDelayMs} />
-        <input type="hidden" name="autoAccept" value={settings.autoAccept} />
-        {settings.verifyAgainstSource && (
-          <input type="hidden" name="verifyAgainstSource" value="on" />
-        )}
+        <input type="hidden" name="section" value="trgovina" />
 
         <section className={card}>
           <h2 className={legend}>Trgovina</h2>
@@ -395,6 +394,152 @@ function ShopTab({ settings }: { settings: ClientSettings }) {
           <button type="button" onClick={runTest} disabled={testing}
             className="rounded-md border border-stone-300 px-4 py-2 text-sm text-stone-700 hover:bg-stone-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-600 disabled:opacity-60 dark:border-stone-600 dark:text-stone-300 dark:hover:bg-stone-800">
             {testing ? "Provjera…" : "Provjeri vezu"}
+          </button>
+          {state.ok && <span className="text-sm text-emerald-700 dark:text-emerald-400">{state.ok}</span>}
+          {state.error && <span className="text-sm text-red-700 dark:text-red-400">{state.error}</span>}
+        </div>
+      </form>
+
+      {test && (
+        <p className={`text-sm ${test.error ? "text-red-700 dark:text-red-400" : "text-emerald-700 dark:text-emerald-400"}`}>
+          {test.error ?? test.ok}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function ArticlesTab({
+  settings, defaultPrompt,
+}: {
+  settings: ClientSettings;
+  defaultPrompt: string;
+}) {
+  const [state, action, saving] = useActionState<SaveState, FormData>(saveSettings, {});
+  const [prompt, setPrompt] = useState(settings.productPrompt);
+  const [test, setTest] = useState<WpTestState | null>(null);
+  const [testing, setTesting] = useState(false);
+
+  async function runTest() {
+    setTesting(true);
+    setTest(await testWordPress());
+    setTesting(false);
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <form action={action} className="flex flex-col gap-4">
+        <input type="hidden" name="section" value="artikli" />
+
+        <section className={card}>
+          <h2 className={legend}>WordPress</h2>
+          <p className="mb-3 text-xs leading-relaxed text-stone-500 dark:text-stone-400">
+            Slike se šalju u medijsku biblioteku, a to WooCommerce ključ ne može —
+            on otvara samo narudžbe i artikle. Za slanje datoteke treba
+            korisnik i lozinka aplikacije, iz WordPressa: Korisnici → Profil →
+            Lozinke aplikacija. Adresa je ista kao za trgovinu.
+          </p>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field
+              label="Korisničko ime"
+              htmlFor="wpUser"
+              hint="Račun mora smjeti slati datoteke — barem uloga Autor."
+            >
+              <input id="wpUser" name="wpUser" defaultValue={settings.wpUser}
+                autoComplete="off" className={field} />
+            </Field>
+
+            <div>
+              <Field
+                label="Lozinka aplikacije"
+                htmlFor="wpAppPassword"
+                hint={
+                  settings.hasWpAppPassword
+                    ? "Spremljena. Prazno = nepromijenjena."
+                    : "Nije vaša lozinka za prijavu. Razmaci se smiju ostaviti."
+                }
+              >
+                <input id="wpAppPassword" name="wpAppPassword" type="password"
+                  autoComplete="off"
+                  placeholder={settings.hasWpAppPassword ? "•••••••••••••" : "xxxx xxxx xxxx xxxx"}
+                  className={field} />
+              </Field>
+              {settings.hasWpAppPassword && (
+                <label className="mt-2 flex items-center gap-2.5 text-sm text-stone-700 dark:text-stone-300">
+                  <input type="checkbox" name="clearWpAppPassword"
+                    className="size-4 accent-brass-600 dark:accent-brass-400" />
+                  Obriši lozinku
+                </label>
+              )}
+            </div>
+          </div>
+        </section>
+
+        <section className={card}>
+          <h2 className={legend}>Čitanje fotografije</h2>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field
+              label="Slikovni model"
+              htmlFor="visionModel"
+              hint="Mora primati slike. Model za opise naloga ovdje najčešće ne radi."
+            >
+              <input id="visionModel" name="visionModel" defaultValue={settings.visionModel}
+                placeholder="npr. google/gemini-3.1-flash" className={field} />
+            </Field>
+
+            <Field
+              label="Novi artikl nastaje kao"
+              htmlFor="productStatus"
+              hint="Skica se vidi samo u WordPressu. Kriva cijena na živoj trgovini je skupa greška."
+            >
+              <select id="productStatus" name="productStatus"
+                defaultValue={settings.productStatus} className={field}>
+                <option value="draft">Skica</option>
+                <option value="publish">Odmah objavljen</option>
+              </select>
+            </Field>
+          </div>
+          <p className="mt-3 text-xs text-stone-500 dark:text-stone-400">
+            Ključ servisa i adresa su zajednički s prepoznavanjem iz opisa i
+            mijenjaju se na toj kartici.
+          </p>
+        </section>
+
+        <section className={card}>
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <h2 className={`${legend} mb-0`}>Upute modelu</h2>
+            <button
+              type="button"
+              onClick={() => setPrompt(defaultPrompt)}
+              className="text-xs text-brass-700 hover:underline dark:text-brass-300"
+            >
+              Vrati zadano
+            </button>
+          </div>
+          <textarea
+            name="productPrompt"
+            rows={16}
+            value={prompt}
+            onChange={(e) => setPrompt(e.target.value)}
+            spellCheck={false}
+            className={`${field} resize-y leading-relaxed`}
+          />
+          <p className="mt-2 text-xs leading-relaxed text-stone-500 dark:text-stone-400">
+            Kategorije i oznake modelu se šalju iz same trgovine i smije birati
+            samo između njih; izmišljene se izbacuju prije nego ih vidite.
+            Cijenu model nikad ne predlaže — nju upisujete vi.
+          </p>
+        </section>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <button type="submit" disabled={saving}
+            className="rounded-md bg-brass-600 px-4 py-2 text-sm font-medium text-white hover:bg-brass-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-600 focus-visible:ring-offset-2 disabled:opacity-60 dark:bg-brass-400 dark:text-stone-900 dark:hover:bg-brass-300 dark:focus-visible:ring-offset-stone-950">
+            {saving ? "Spremanje…" : "Spremi postavke"}
+          </button>
+          <button type="button" onClick={runTest} disabled={testing}
+            className="rounded-md border border-stone-300 px-4 py-2 text-sm text-stone-700 hover:bg-stone-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-600 disabled:opacity-60 dark:border-stone-600 dark:text-stone-300 dark:hover:bg-stone-800">
+            {testing ? "Provjera…" : "Provjeri WordPress"}
           </button>
           {state.ok && <span className="text-sm text-emerald-700 dark:text-emerald-400">{state.ok}</span>}
           {state.error && <span className="text-sm text-red-700 dark:text-red-400">{state.error}</span>}

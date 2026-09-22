@@ -1,6 +1,6 @@
 import { auth } from "@/auth";
 import { listOrders, PB_URL, PbError } from "@/lib/pocketbase";
-import { DEFAULT_PROMPT, readClientSettings } from "@/lib/settings";
+import { DEFAULT_PRODUCT_PROMPT, DEFAULT_PROMPT, readClientSettings } from "@/lib/settings";
 import { SettingsTabs } from "./SettingsTabs";
 
 export default async function PostavkePage() {
@@ -32,6 +32,7 @@ export default async function PostavkePage() {
       <SettingsTabs
         settings={settings}
         defaultPrompt={DEFAULT_PROMPT}
+        defaultProductPrompt={DEFAULT_PRODUCT_PROMPT}
         connection={connection}
         pbUrl={PB_URL}
         account={{

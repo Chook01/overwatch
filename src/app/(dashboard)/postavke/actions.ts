@@ -1,30 +1,13 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { z } from "zod";
 import { auth } from "@/auth";
-import {
-  DEFAULT_PROMPT, readSettings, writeSettings, hintFor,
-  type Settings,
-} from "@/lib/settings";
+import { readSettings, writeSettings, hintFor } from "@/lib/settings";
+import { applySection } from "@/lib/settingsForm";
 import { pingWoo, WooError } from "@/lib/woocommerce";
+import { pingWordPress, WpError } from "@/lib/wordpress";
 
 export type SaveState = { ok?: string; error?: string; apiKeyHint?: string };
-
-const Form = z.object({
-  baseUrl: z.string().trim().url("Adresa servisa nije ispravan URL."),
-  model: z.string().trim(),
-  prompt: z.string().trim().min(1, "Upute ne smiju biti prazne."),
-  temperature: z.coerce.number().min(0).max(2),
-  batchSize: z.coerce.number().int().min(1).max(500),
-  requestDelayMs: z.coerce.number().int().min(0).max(10_000),
-  verifyAgainstSource: z.coerce.boolean(),
-  autoAccept: z.enum(["none", "high", "high-medium"]),
-  wooUrl: z.union([z.literal(""), z.string().trim().url("Adresa trgovine nije ispravan URL.")]),
-  wooStatuses: z.string().trim(),
-  wooPushTracking: z.coerce.boolean(),
-  wooCompleteOnPaid: z.coerce.boolean(),
-});
 
 export async function saveSettings(
   _prev: SaveState,
@@ -32,44 +15,12 @@ export async function saveSettings(
 ): Promise<SaveState> {
   if (!(await auth())?.user) return { error: "Niste prijavljeni." };
 
-  const parsed = Form.safeParse({
-    baseUrl: form.get("baseUrl") ?? "",
-    model: form.get("model") ?? "",
-    prompt: form.get("prompt") ?? "",
-    temperature: form.get("temperature") ?? 0,
-    batchSize: form.get("batchSize") ?? 20,
-    requestDelayMs: form.get("requestDelayMs") ?? 250,
-    verifyAgainstSource: form.get("verifyAgainstSource") === "on",
-    autoAccept: form.get("autoAccept") ?? "none",
-    wooUrl: form.get("wooUrl") ?? "",
-    wooStatuses: form.get("wooStatuses") ?? "processing,on-hold",
-    wooPushTracking: form.get("wooPushTracking") === "on",
-    wooCompleteOnPaid: form.get("wooCompleteOnPaid") === "on",
-  });
-  if (!parsed.success) {
-    return { error: parsed.error.issues[0]?.message ?? "Neispravni podaci." };
-  }
-
   const current = await readSettings();
-  const typed = String(form.get("apiKey") ?? "");
-  const clearKey = form.get("clearApiKey") === "on";
+  const result = applySection(current, String(form.get("section") ?? ""), form);
+  if (!result.ok) return { error: result.error };
 
-  // An empty key field means "leave it alone", not "erase it" — the field is
-  // rendered blank on every load, because the key is never sent to the browser.
-  const apiKey = clearKey ? "" : typed.trim() ? typed.trim() : current.apiKey;
-
-  // Each secret follows the same rule as the AI key: blank means unchanged,
-  // and a tickbox is the only way to erase one.
-  const wooKey = form.get("clearWooKey") === "on"
-    ? ""
-    : String(form.get("wooKey") ?? "").trim() || current.wooKey;
-  const wooSecret = form.get("clearWooSecret") === "on"
-    ? ""
-    : String(form.get("wooSecret") ?? "").trim() || current.wooSecret;
-
-  const next: Settings = { ...current, ...parsed.data, apiKey, wooKey, wooSecret };
   try {
-    await writeSettings(next);
+    await writeSettings(result.settings);
   } catch (error) {
     return {
       error:
@@ -80,14 +31,11 @@ export async function saveSettings(
   }
 
   revalidatePath("/postavke");
+  revalidatePath("/artikli");
   return {
-    ok: clearKey ? "Spremljeno. Ključ je obrisan." : "Spremljeno.",
-    apiKeyHint: hintFor(apiKey),
+    ok: result.cleared.length > 0 ? "Spremljeno. Ključ je obrisan." : "Spremljeno.",
+    apiKeyHint: hintFor(result.settings.apiKey),
   };
-}
-
-export async function resetPrompt(): Promise<string> {
-  return DEFAULT_PROMPT;
 }
 
 export type TestState = {
@@ -178,5 +126,26 @@ export async function testShop(): Promise<ShopTestState> {
     return { ok: `Veza radi. Trgovina prijavljuje ${orders} narudžbi u odabranim statusima.` };
   } catch (error) {
     return { error: error instanceof WooError ? error.message : "Provjera nije uspjela." };
+  }
+}
+
+export type WpTestState = { ok?: string; error?: string };
+
+/**
+ * One real call to WordPress, checking both halves of what publishing needs:
+ * that the application password authenticates, and that the account behind it
+ * may actually upload a file. A user who can log in but cannot upload fails
+ * otherwise only once a listing is half-made.
+ */
+export async function testWordPress(): Promise<WpTestState> {
+  if (!(await auth())?.user) return { error: "Niste prijavljeni." };
+  const settings = await readSettings();
+  try {
+    const { name, canUpload } = await pingWordPress(settings);
+    return canUpload
+      ? { ok: `Veza radi. Prijavljen kao ${name}, smije slati slike.` }
+      : { error: `Prijava radi kao ${name}, ali taj račun ne smije slati slike. Treba mu barem uloga Author.` };
+  } catch (error) {
+    return { error: error instanceof WpError ? error.message : "Provjera nije uspjela." };
   }
 }
