@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { StatusPill } from "@/components/StatusPill";
-import { timeAgo } from "@/lib/date";
+import { recentlyChanged, timeAgo } from "@/lib/date";
 import { LOCATION_LABEL, STATUS_BORDER, STATUS_LABEL, statusesFor } from "@/lib/labels";
 import type { Order } from "@/lib/types";
 import { useStoredView } from "@/lib/useStoredView";
@@ -140,6 +140,7 @@ function Table({ orders }: { orders: Order[] }) {
               className="border-b border-stone-200 last:border-0 hover:bg-stone-50 dark:border-stone-700 dark:hover:bg-stone-800/50"
             >
               <td className="px-4 py-3 align-middle">
+                <ChangedMark order={order} />
                 <Link
                   href={`/nalozi/${order.id}`}
                   className="font-medium text-brass-700 hover:underline dark:text-brass-300"
@@ -220,6 +221,7 @@ function Board({ orders, status }: { orders: Order[]; status: string }) {
                   className="block min-w-0 rounded-md border border-stone-200 bg-white p-3 hover:border-brass-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-600 dark:border-stone-700 dark:bg-stone-900 dark:hover:border-brass-400"
                 >
                   <span className="block truncate text-sm font-medium">
+                    <ChangedMark order={order} />
                     {order.client || "Bez imena"}
                   </span>
                   {order.description && (
@@ -240,5 +242,28 @@ function Board({ orders, status }: { orders: Order[]; status: string }) {
         );
       })}
     </div>
+  );
+}
+
+/**
+ * A dot on an order that has been edited since it was written.
+ *
+ * The list is ordered by last touch but dated by creation, so a months-old
+ * order can sit at the top with nothing explaining why. This says why without
+ * putting a second date on the row.
+ *
+ * The dot carries a label rather than meaning by colour alone: it is three
+ * pixels of brass, and that is not something everyone can see.
+ */
+function ChangedMark({ order }: { order: Order }) {
+  if (!recentlyChanged(order.created, order.updated)) return null;
+  return (
+    <span className="mr-1.5 inline-flex items-baseline" title="Nedavno izmijenjeno">
+      <span
+        aria-hidden="true"
+        className="inline-block size-1.5 rounded-full bg-brass-600 align-middle dark:bg-brass-400"
+      />
+      <span className="sr-only">Nedavno izmijenjeno.</span>
+    </span>
   );
 }

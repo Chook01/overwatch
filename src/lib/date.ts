@@ -75,3 +75,33 @@ export function formatDate(value: string): string {
   if (Number.isNaN(d.getTime())) return "—";
   return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`;
 }
+
+/**
+ * Whether an order has been edited since it was written, recently enough to
+ * be worth pointing at.
+ *
+ * The list is sorted by last touch but shows the creation date, so an order
+ * from March can sit at the top reading "prije 6 mjeseci" with nothing to say
+ * why. This is what says why.
+ *
+ * Two conditions, and the first matters as much as the second. A brand new
+ * order has `updated` equal to `created`, so without the gap check every new
+ * order would arrive already flagged as changed — which would make the mark
+ * mean nothing. A minute of slack covers the write itself.
+ */
+export function recentlyChanged(
+  created: string,
+  updated: string,
+  now: number = Date.now(),
+  withinHours = 24,
+): boolean {
+  const born = parsePb(created).getTime();
+  const touched = parsePb(updated).getTime();
+  if (Number.isNaN(born) || Number.isNaN(touched)) return false;
+
+  const edited = touched - born > 60_000;
+  const recent = now - touched < withinHours * 3_600_000;
+  // A clock that disagrees with the server's can put `touched` in the future;
+  // that is still recent, and must not read as stale.
+  return edited && recent;
+}
