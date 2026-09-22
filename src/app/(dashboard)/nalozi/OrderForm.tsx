@@ -3,15 +3,17 @@
 import Link from "next/link";
 import { PhotoGrid, type PhotoRef } from "@/components/PhotoGrid";
 import { useActionState, useState } from "react";
-import { saveOrder, removeOrder, trackParcel, type ActionState } from "./actions";
+import { extractDraft, saveOrder, removeOrder, trackParcel, type ActionState } from "./actions";
 import { StatusPill } from "@/components/StatusPill";
 import { formatDateTime } from "@/lib/date";
 import { LOCATION_LABEL, LOCATION_ORDER, STATUS_ORDER } from "@/lib/labels";
-import type { Order, OrderLocation, OrderStatus, TrackingEvent } from "@/lib/types";
+import type { Order, OrderItem, OrderLocation, OrderStatus, TrackingEvent } from "@/lib/types";
 
 const field =
   "w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 placeholder:text-stone-400 focus:border-brass-600 focus:outline-none focus:ring-1 focus:ring-brass-600 dark:border-stone-600 dark:bg-stone-900 dark:text-stone-100";
 const label = "text-xs font-medium tracking-wide text-stone-400 uppercase dark:text-stone-500";
+const itemInput =
+  "min-w-0 rounded-md border border-stone-300 bg-white px-2 py-1.5 text-sm text-stone-900 placeholder:text-stone-400 focus:border-brass-600 focus:outline-none focus:ring-1 focus:ring-brass-600 dark:border-stone-600 dark:bg-stone-900 dark:text-stone-100";
 const card = "rounded-lg border border-stone-200 bg-white p-4 dark:border-stone-700 dark:bg-stone-900";
 
 export function OrderForm({
@@ -30,6 +32,74 @@ export function OrderForm({
 
   const [status, setStatus] = useState<OrderStatus>(order?.status ?? "order");
   const [tracking, setTracking] = useState(order?.trackingNumber ?? "");
+
+  // Controlled so a reading of a pasted message can fill them. Seeded from the
+  // order when editing, empty when writing a new one.
+  const [client, setClient] = useState(order?.client ?? "");
+  const [description, setDescription] = useState(order?.description ?? "");
+  const [price, setPrice] = useState(order?.price != null ? String(order.price) : "");
+  const [customerName, setCustomerName] = useState(order?.customerName ?? "");
+  const [customerPhone, setCustomerPhone] = useState(order?.customerPhone ?? "");
+  const [customerAddress, setCustomerAddress] = useState(order?.customerAddress ?? "");
+  const [items, setItems] = useState<OrderItem[]>(order?.items ?? []);
+
+  const [reading, setReading] = useState(false);
+  const [readNote, setReadNote] = useState<string | null>(null);
+
+  /**
+   * Read the description that is already in the box. A pasted message is the
+   * description — there is no separate field to paste into, and asking for one
+   * would mean typing the same text twice.
+   */
+  async function readDescription() {
+    setReading(true);
+    setReadNote(null);
+    const result = await extractDraft(description);
+    setReading(false);
+
+    if (result.error || !result.extraction) {
+      setReadNote(result.error ?? "Čitanje nije uspjelo.");
+      return;
+    }
+
+    const e = result.extraction;
+    // Only empty fields are filled. Anything already typed is the person's and
+    // a reading does not get to overwrite it.
+    if (e.customer.name && !client.trim()) setClient(e.customer.name);
+    if (e.customer.name && !customerName.trim()) setCustomerName(e.customer.name);
+    if (e.customer.phone && !customerPhone.trim()) setCustomerPhone(e.customer.phone);
+
+    const address = [
+      e.customer.street,
+      [e.customer.postcode, e.customer.city].filter(Boolean).join(" "),
+    ].filter((l) => l && l.trim()).join("\n");
+    if (address && !customerAddress.trim()) setCustomerAddress(address);
+
+    const priced = e.items.filter((i) => i.unitPriceKm !== null);
+    const total =
+      e.totalPriceKm !== null && e.totalPriceKm !== 0
+        ? e.totalPriceKm
+        : priced.length
+          ? priced.reduce((sum, i) => sum + (i.unitPriceKm ?? 0) * i.quantity, 0)
+          : null;
+    if (total !== null && !price.trim()) setPrice(String(total));
+
+    if (e.items.length && items.length === 0) setItems(e.items);
+
+    const found = [
+      e.customer.name && "kupac",
+      e.customer.phone && "telefon",
+      address && "adresa",
+      total !== null && "cijena",
+      e.items.length ? `${e.items.length} stavki` : null,
+    ].filter(Boolean);
+
+    setReadNote(
+      found.length
+        ? `Prepoznato: ${found.join(", ")}.${result.discrepancies ? ` ${result.discrepancies} vrijednost odbačena jer nije u tekstu.` : ""} Provjerite prije spremanja.`
+        : "Ništa nije prepoznato u ovom tekstu.",
+    );
+  }
   const [events, setEvents] = useState<TrackingEvent[] | null>(null);
   const [trackError, setTrackError] = useState<string | null>(null);
   const [tracking_, setTracking_] = useState(false);
@@ -100,7 +170,8 @@ export function OrderForm({
                   id="client"
                   name="client"
                   required
-                  defaultValue={order?.client ?? ""}
+                  value={client}
+                  onChange={(e) => setClient(e.target.value)}
                   className={field}
                 />
               </div>
@@ -120,14 +191,28 @@ export function OrderForm({
             </div>
 
             <div className="mt-4 flex flex-col gap-1.5">
-              <label htmlFor="description" className={label}>Opis narudžbe</label>
+              <div className="flex items-center justify-between gap-3">
+                <label htmlFor="description" className={label}>Opis narudžbe</label>
+                <button
+                  type="button"
+                  onClick={readDescription}
+                  disabled={reading || !description.trim()}
+                  className="rounded-md border border-stone-300 px-2.5 py-1 text-xs text-stone-700 hover:bg-stone-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-600 disabled:opacity-50 dark:border-stone-600 dark:text-stone-300 dark:hover:bg-stone-800"
+                >
+                  {reading ? "Čitam…" : "Pročitaj i popuni"}
+                </button>
+              </div>
               <textarea
                 id="description"
                 name="description"
                 rows={5}
-                defaultValue={order?.description ?? ""}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
                 className={`${field} resize-y leading-relaxed`}
               />
+              {readNote && (
+                <p className="text-xs text-stone-500 dark:text-stone-400">{readNote}</p>
+              )}
             </div>
           </div>
 
@@ -152,7 +237,8 @@ export function OrderForm({
                   type="number"
                   min={0}
                   step="0.01"
-                  defaultValue={order?.price ?? ""}
+                  value={price}
+                  onChange={(e) => setPrice(e.target.value)}
                   className={`${field} tabular-nums`}
                 />
               </div>
@@ -161,7 +247,8 @@ export function OrderForm({
                 <input
                   id="customerName"
                   name="customerName"
-                  defaultValue={order?.customerName ?? ""}
+                  value={customerName}
+                  onChange={(e) => setCustomerName(e.target.value)}
                   className={field}
                 />
               </div>
@@ -173,7 +260,8 @@ export function OrderForm({
                 <input
                   id="customerPhone"
                   name="customerPhone"
-                  defaultValue={order?.customerPhone ?? ""}
+                  value={customerPhone}
+                  onChange={(e) => setCustomerPhone(e.target.value)}
                   className={field}
                 />
               </div>
@@ -183,44 +271,101 @@ export function OrderForm({
                   id="customerAddress"
                   name="customerAddress"
                   rows={3}
-                  defaultValue={order?.customerAddress ?? ""}
+                  value={customerAddress}
+                  onChange={(e) => setCustomerAddress(e.target.value)}
                   className={`${field} resize-y leading-relaxed`}
                 />
               </div>
             </div>
 
-            {order && order.items.length > 0 && (
-              <div className="mt-4">
-                <p className={`${label} mb-1.5`}>Stavke</p>
-                <ul className="flex flex-col gap-1 text-sm">
-                  {order.items.map((item, i) => (
-                    <li key={i} className="flex items-baseline gap-2">
-                      <span className="tabular-nums text-stone-500 dark:text-stone-400">
-                        {item.quantity}×
-                      </span>
-                      <span className="min-w-0 truncate">{item.product}</span>
-                      {item.size && (
-                        <span className="text-xs text-stone-500 dark:text-stone-400">
-                          ({item.size})
-                        </span>
-                      )}
-                      <span className="ml-auto shrink-0 tabular-nums text-stone-500 dark:text-stone-400">
-                        {item.unitPriceKm !== null
-                          ? `${item.unitPriceKm} KM${item.quantity > 1 ? ` · ${item.unitPriceKm * item.quantity} KM` : ""}`
-                          : "—"}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-                <p className="mt-2 text-xs text-stone-500 dark:text-stone-400">
-                  Stavke se uređuju u{" "}
-                  <Link href="/prepoznavanje" className="text-brass-700 hover:underline dark:text-brass-300">
-                    Prepoznavanju
-                  </Link>
-                  .
-                </p>
+            <input type="hidden" name="items" value={JSON.stringify(items)} />
+
+            <div className="mt-4">
+              <div className="mb-1.5 flex items-center justify-between gap-3">
+                <p className={label}>Stavke</p>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setItems((list) => [
+                      ...list,
+                      { product: "", size: null, quantity: 1, unitPriceKm: null },
+                    ])
+                  }
+                  className="text-xs text-brass-700 hover:underline dark:text-brass-300"
+                >
+                  Dodaj stavku
+                </button>
               </div>
-            )}
+
+              {items.length === 0 ? (
+                <p className="text-sm text-stone-400 dark:text-stone-500">
+                  Nijedna stavka. Pročitajte opis ili je dodajte ručno.
+                </p>
+              ) : (
+                <ul className="flex flex-col gap-1.5">
+                  {items.map((item, i) => {
+                    const patch = (p: Partial<OrderItem>) =>
+                      setItems((list) => list.map((it, j) => (j === i ? { ...it, ...p } : it)));
+                    return (
+                      <li
+                        key={i}
+                        className="grid grid-cols-[minmax(0,1fr)_4.5rem_3.25rem_5rem_1.5rem] items-center gap-1.5"
+                      >
+                        <input
+                          aria-label="Proizvod"
+                          placeholder="Proizvod"
+                          value={item.product}
+                          onChange={(e) => patch({ product: e.target.value })}
+                          className={itemInput}
+                        />
+                        <input
+                          aria-label="Veličina"
+                          placeholder="vel."
+                          value={item.size ?? ""}
+                          onChange={(e) => patch({ size: e.target.value || null })}
+                          className={itemInput}
+                        />
+                        <input
+                          aria-label="Količina"
+                          type="number"
+                          min={1}
+                          value={item.quantity}
+                          onChange={(e) => patch({ quantity: Math.max(1, Number(e.target.value) || 1) })}
+                          className={`${itemInput} tabular-nums`}
+                        />
+                        <input
+                          aria-label="Cijena po komadu"
+                          type="number"
+                          min={0}
+                          step="0.01"
+                          placeholder="KM"
+                          value={item.unitPriceKm ?? ""}
+                          onChange={(e) => {
+                            const n = Number(e.target.value);
+                            patch({
+                              unitPriceKm:
+                                e.target.value.trim() === "" || !Number.isFinite(n) ? null : n,
+                            });
+                          }}
+                          className={`${itemInput} tabular-nums`}
+                        />
+                        <button
+                          type="button"
+                          aria-label="Ukloni stavku"
+                          onClick={() => setItems((list) => list.filter((_, j) => j !== i))}
+                          className="rounded-md text-stone-400 hover:text-red-700 dark:hover:text-red-400"
+                        >
+                          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+                            <path d="M6 6l12 12M18 6L6 18" />
+                          </svg>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+
           </div>
 
           <div className={card}>

@@ -48,10 +48,12 @@ const ICON = {
       <path d="M8 10h8M8 14h5" />
     </>
   ),
+  // A cog, not the circle-with-rays that was here before — that is the sun
+  // the theme toggle uses, and two controls should not wear the same mark.
   postavke: (
     <>
-      <circle cx="12" cy="12" r="3" />
-      <path d="M12 3.5v2.2M12 18.3v2.2M20.5 12h-2.2M5.7 12H3.5M18 6l-1.6 1.6M7.6 16.4 6 18M18 18l-1.6-1.6M7.6 7.6 6 6" />
+      <path d="M9.5 5.4 L9.8 2.6 L14.2 2.6 L14.5 5.4 L14.9 5.6 L17.1 3.9 L20.1 6.9 L18.4 9.1 L18.6 9.5 L21.4 9.8 L21.4 14.2 L18.6 14.5 L18.4 14.9 L20.1 17.1 L17.1 20.1 L14.9 18.4 L14.5 18.6 L14.2 21.4 L9.8 21.4 L9.5 18.6 L9.1 18.4 L6.9 20.1 L3.9 17.1 L5.6 14.9 L5.4 14.5 L2.6 14.2 L2.6 9.8 L5.4 9.5 L5.6 9.1 L3.9 6.9 L6.9 3.9 L9.1 5.6 Z" />
+      <circle cx="12" cy="12" r="3.1" />
     </>
   ),
   kerf: (

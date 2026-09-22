@@ -152,6 +152,11 @@ The model's answer is a **proposal, never a fact**:
   do not come through the check.
 - Revenue counts only orders that carry a price, and says how many were
   excluded. An unpriced order is unknown, not free.
+- **Reading happens twice**: over the archive in `/prepoznavanje`, and on the
+  order form itself, where "Pročitaj i popuni" reads the description that is
+  already there. The second path stores no proposal — the form is the review —
+  and it only fills fields left empty, because anything already typed is the
+  person's.
 
 Settings (`lib/settings.ts`, server-only) hold the key, model and prompt in
 `data/settings.json`. The key is never sent to the browser: the field renders

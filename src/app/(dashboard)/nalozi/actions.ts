@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { auth } from "@/auth";
+import { extractNote, ExtractError, type Extraction } from "@/lib/extract";
+import { readSettings } from "@/lib/settings";
 import { createOrder, deleteOrder, updateOrder } from "@/lib/pocketbase";
 import { PbError } from "@/lib/pocketbase";
 import type { TrackingEvent } from "@/lib/types";
@@ -29,6 +31,8 @@ const OrderInput = z.object({
   customerName: z.string().trim(),
   customerPhone: z.string().trim(),
   customerAddress: z.string().trim(),
+  /** JSON, because the column is; validated below rather than trusted. */
+  items: z.string(),
 });
 
 export type ActionState = { error?: string };
@@ -49,6 +53,7 @@ function toPocketBase(form: FormData): FormData {
     customerName: form.get("customerName") ?? "",
     customerPhone: form.get("customerPhone") ?? "",
     customerAddress: form.get("customerAddress") ?? "",
+    items: form.get("items") ?? "[]",
   });
 
   const body = new FormData();
@@ -67,6 +72,7 @@ function toPocketBase(form: FormData): FormData {
   body.append("customer_name", parsed.customerName);
   body.append("customer_phone", parsed.customerPhone);
   body.append("customer_address", parsed.customerAddress);
+  body.append("items", normaliseItems(parsed.items));
 
   for (const file of form.getAll("photos")) {
     if (file instanceof File && file.size > 0) body.append("images+", file);
@@ -156,5 +162,58 @@ export async function trackParcel(
     return { events: data as TrackingEvent[] };
   } catch {
     return { error: "Servis za praćenje nije dostupan." };
+  }
+}
+
+/**
+ * Read a pasted message while the order is being written, rather than months
+ * later over the archive.
+ *
+ * Nothing is stored and nothing is queued: the reading goes straight into the
+ * form for the person to correct before saving, which is the same review step
+ * the batch flow has, just brought forward to where the work happens.
+ */
+export async function extractDraft(
+  note: string,
+): Promise<{ extraction?: Extraction; discrepancies?: number; error?: string }> {
+  const session = await auth();
+  if (!session?.user) return { error: "Niste prijavljeni." };
+  if (!note.trim()) return { error: "Nema teksta za čitanje." };
+
+  const settings = await readSettings();
+  if (!settings.apiKey || !settings.model) {
+    return { error: "Nije postavljen API ključ ili model. Otvorite Postavke." };
+  }
+
+  try {
+    const result = await extractNote("draft", note, settings);
+    return {
+      extraction: result.extraction,
+      discrepancies: result.discrepancies.length,
+    };
+  } catch (error) {
+    return {
+      error: error instanceof ExtractError ? error.message : "Čitanje nije uspjelo.",
+    };
+  }
+}
+
+/**
+ * The item list arrives as a JSON string from a hidden field. Re-read here so
+ * a malformed or hand-edited value cannot reach the column, and so an order
+ * saved without ever being read still writes a valid empty list.
+ */
+function normaliseItems(raw: string): string {
+  const Item = z.object({
+    product: z.string().trim().min(1),
+    size: z.string().trim().nullable().catch(null),
+    quantity: z.number().int().min(1).max(10_000).catch(1),
+    unitPriceKm: z.number().min(0).max(1_000_000).nullable().catch(null),
+  });
+  try {
+    const parsed = z.array(Item).max(50).safeParse(JSON.parse(raw));
+    return JSON.stringify(parsed.success ? parsed.data : []);
+  } catch {
+    return "[]";
   }
 }
