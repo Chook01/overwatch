@@ -1,10 +1,13 @@
 "use server";
 
 import { auth } from "@/auth";
-import { listRawImages, rawImageUrl } from "@/lib/pocketbase";
 import {
-  formatHashtags, generatePostImage, instagramWouldCrop, PostError, ratioDrift,
-  writeCaption, type AspectName,
+  deletePost, listPosts, listRawImages, postImageUrl, rawImageUrl, savePost,
+} from "@/lib/pocketbase";
+import { MissingCollection, type GeneratedPost } from "@/lib/generatedPosts";
+import {
+  formatHashtags, generatePostImage, imageSize, instagramWouldCrop, PostError,
+  ratioDrift, writeCaption, type AspectName,
 } from "@/lib/post";
 import { markUsed, usedIds } from "@/lib/postLog";
 import { pickRandom, type RawImage } from "@/lib/rawImages";
@@ -170,4 +173,136 @@ export async function makePost(rawImageId: string): Promise<MakeState> {
       captionModel: caption.value.model,
     },
   };
+}
+
+/* ---------------------------------------------------------------- saving */
+
+export interface SavedPostView {
+  id: string;
+  url: string;
+  thumb: string;
+  caption: string;
+  hashtags: string[];
+  altText: string;
+  aspect: string;
+  imageModel: string;
+  width: number;
+  height: number;
+  created: string;
+}
+
+export type SavedListState = {
+  posts?: SavedPostView[];
+  page?: number;
+  totalPages?: number;
+  totalItems?: number;
+  /** The collection has not been created yet; the screen explains how. */
+  needsSetup?: boolean;
+  error?: string;
+};
+
+function toView(post: GeneratedPost): SavedPostView {
+  return {
+    id: post.id,
+    url: postImageUrl(post),
+    thumb: postImageUrl(post, "400x0"),
+    caption: post.caption,
+    hashtags: post.hashtags,
+    altText: post.altText,
+    aspect: post.aspect,
+    imageModel: post.imageModel,
+    width: post.width,
+    height: post.height,
+    created: post.created,
+  };
+}
+
+export async function listSavedPosts(page = 1): Promise<SavedListState> {
+  const session = await auth();
+  if (!session?.user) return { error: "Niste prijavljeni." };
+
+  try {
+    const result = await listPosts(page, session.user.pbToken);
+    return {
+      posts: result.items.map(toView),
+      page: result.page,
+      totalPages: result.totalPages,
+      totalItems: result.totalItems,
+    };
+  } catch (error) {
+    if (error instanceof MissingCollection) return { needsSetup: true };
+    return {
+      error: error instanceof Error ? error.message : "Dohvat nije uspio.",
+    };
+  }
+}
+
+export type SaveState = { ok?: string; id?: string; needsSetup?: boolean; error?: string };
+
+/**
+ * Put a generated post into PocketBase.
+ *
+ * The image comes back from the browser as the data URL it was rendered from,
+ * because that is the only copy — the generator's answer was never written to
+ * disk. The caption travels as edited rather than as proposed: what is saved
+ * should be what the operator approved.
+ */
+export async function savePostToPocketBase(input: {
+  dataUrl: string;
+  caption: string;
+  hashtags: string[];
+  altText: string;
+  sourceImage: string;
+  aspect: AspectName;
+  imageModel: string;
+  captionModel: string;
+}): Promise<SaveState> {
+  const session = await auth();
+  if (!session?.user) return { error: "Niste prijavljeni." };
+
+  const comma = input.dataUrl.indexOf(",");
+  if (!input.dataUrl.startsWith("data:") || comma < 0) {
+    return { error: "Slika nije ispravna." };
+  }
+  const mime = input.dataUrl.slice(5, input.dataUrl.indexOf(";"));
+  const bytes = new Uint8Array(Buffer.from(input.dataUrl.slice(comma + 1), "base64"));
+  if (bytes.length === 0) return { error: "Slika je prazna." };
+
+  const { width, height } = imageSize(bytes);
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+
+  try {
+    const saved = await savePost(
+      {
+        bytes,
+        mime: mime || "image/jpeg",
+        filename: `objava-${stamp}.${mime === "image/png" ? "png" : "jpg"}`,
+        caption: input.caption,
+        hashtags: input.hashtags,
+        altText: input.altText,
+        sourceImage: input.sourceImage,
+        aspect: input.aspect,
+        imageModel: input.imageModel,
+        captionModel: input.captionModel,
+        width,
+        height,
+      },
+      session.user.pbToken,
+    );
+    return { ok: "Spremljeno u PocketBase.", id: saved.id };
+  } catch (error) {
+    if (error instanceof MissingCollection) return { needsSetup: true };
+    return { error: error instanceof Error ? error.message : "Spremanje nije uspjelo." };
+  }
+}
+
+export async function deleteSavedPost(id: string): Promise<{ ok?: boolean; error?: string }> {
+  const session = await auth();
+  if (!session?.user) return { error: "Niste prijavljeni." };
+  try {
+    await deletePost(id, session.user.pbToken);
+    return { ok: true };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "Brisanje nije uspjelo." };
+  }
 }

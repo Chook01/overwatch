@@ -1,3 +1,7 @@
+import {
+  isMissingCollection, MissingCollection, POSTS_COLLECTION, toGeneratedPost,
+  type GeneratedPost, type PostPage, type SavePostInput,
+} from "./generatedPosts";
 import type { RawImage } from "./rawImages";
 import type { Order, OrderItem, OrderLocation, OrderStatus, PbList, PbUser } from "./types";
 
@@ -341,4 +345,82 @@ export async function listRawImages(token?: string): Promise<RawImage[]> {
 export function rawImageUrl(image: RawImage, thumb?: string): string {
   const q = thumb ? `?thumb=${thumb}` : "";
   return `${PB_URL}/api/files/${image.collectionId}/${image.id}/${image.image}${q}`;
+}
+
+/* ------------------------------------------------ saved Instagram posts */
+
+/**
+ * The saved-posts collection, which this app never creates.
+ *
+ * Its own request helper rather than `pb`: a 404 here usually means the
+ * collection has not been made yet, which is a setup step and not a failure,
+ * and the difference has to be preserved all the way to the screen.
+ */
+async function posts(
+  path: string,
+  init: RequestInit & { token?: string } = {},
+): Promise<Record<string, unknown>> {
+  const { token, ...rest } = init;
+  const res = await fetch(`${PB_URL}/api/collections/${POSTS_COLLECTION}${path}`, {
+    ...rest,
+    headers: { ...(token ? { Authorization: token } : {}), ...rest.headers },
+    cache: "no-store",
+  });
+
+  const body = await res.json().catch(() => null);
+  if (!res.ok) {
+    const message = (body as { message?: string } | null)?.message ?? "";
+    if (isMissingCollection(res.status, message)) throw new MissingCollection();
+    throw new PbError(message || `PocketBase ${res.status}`, res.status, body);
+  }
+  return (body ?? {}) as Record<string, unknown>;
+}
+
+export function postImageUrl(post: GeneratedPost, thumb?: string): string {
+  const q = thumb ? `?thumb=${thumb}` : "";
+  return `${PB_URL}/api/files/${post.collectionId}/${post.id}/${post.image}${q}`;
+}
+
+export async function savePost(
+  input: SavePostInput,
+  token?: string,
+): Promise<GeneratedPost> {
+  const form = new FormData();
+  form.append(
+    "image",
+    new Blob([input.bytes as BlobPart], { type: input.mime }),
+    input.filename,
+  );
+  form.append("caption", input.caption);
+  // A PocketBase json field accepts a JSON string and stores it parsed, which
+  // is the only way FormData can carry an array.
+  form.append("hashtags", JSON.stringify(input.hashtags));
+  form.append("alt_text", input.altText);
+  form.append("source_image", input.sourceImage);
+  form.append("aspect", input.aspect);
+  form.append("image_model", input.imageModel);
+  form.append("caption_model", input.captionModel);
+  form.append("width", String(input.width));
+  form.append("height", String(input.height));
+
+  return toGeneratedPost(await posts("/records", { method: "POST", body: form, token }));
+}
+
+export async function listPosts(
+  page = 1,
+  token?: string,
+  perPage = 24,
+): Promise<PostPage> {
+  const body = await posts(`/records?page=${page}&perPage=${perPage}&sort=-created`, { token });
+  const items = Array.isArray(body.items) ? (body.items as Record<string, unknown>[]) : [];
+  return {
+    items: items.map(toGeneratedPost),
+    page: Number(body.page) || 1,
+    totalPages: Number(body.totalPages) || 1,
+    totalItems: Number(body.totalItems) || 0,
+  };
+}
+
+export async function deletePost(id: string, token?: string): Promise<void> {
+  await posts(`/records/${id}`, { method: "DELETE", token });
 }

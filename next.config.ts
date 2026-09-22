@@ -40,6 +40,14 @@ const nextConfig: NextConfig = {
   // Turbopack walks up looking for a lockfile and finds one above this folder,
   // then warns that it guessed the project root. Say it outright.
   turbopack: { root: __dirname },
+  experimental: {
+    // A generated post image travels to the server as a base64 data URL on its
+    // way into PocketBase, and base64 costs a third on top of the bytes. The
+    // default 1 MB would reject anything past a small image with a message
+    // about the request body, which reads as a network fault rather than a
+    // limit.
+    serverActions: { bodySizeLimit: "12mb" },
+  },
   images: {
     // Next 16 refuses to optimise images fetched from a local IP, because the
     // optimiser is a server-side fetcher and that is an SSRF foothold. Here it

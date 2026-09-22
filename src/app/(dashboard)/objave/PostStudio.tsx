@@ -2,7 +2,12 @@
 
 import Image from "next/image";
 import { useRef, useState } from "react";
-import { drawPhoto, makePost, type DrawnPhoto, type MadePost } from "./actions";
+import { splitCaption } from "@/lib/post";
+import { SetupPanel } from "./SetupPanel";
+import {
+  drawPhoto, makePost, savePostToPocketBase,
+  type DrawnPhoto, type MadePost,
+} from "./actions";
 
 const card =
   "rounded-lg border border-stone-200 bg-white p-4 dark:border-stone-700 dark:bg-stone-900";
@@ -29,17 +34,22 @@ const frame =
   "h-72 w-full rounded-md border border-stone-200 bg-stone-50 object-contain sm:h-[26rem] dark:border-stone-700 dark:bg-stone-950";
 
 export function PostStudio({
-  ready, aspectLabel,
+  ready, aspectLabel, schemaJson, collectionReady,
 }: {
   ready: { ok: true } | { ok: false; missing: string[] };
   aspectLabel: string;
+  schemaJson: string;
+  /** False when the PocketBase collection has not been created yet. */
+  collectionReady: boolean;
 }) {
   const [photo, setPhoto] = useState<DrawnPhoto | null>(null);
   const [post, setPost] = useState<MadePost | null>(null);
   const [caption, setCaption] = useState("");
-  const [busy, setBusy] = useState<"draw" | "make" | null>(null);
+  const [busy, setBusy] = useState<"draw" | "make" | "save" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [saved, setSaved] = useState<string | null>(null);
+  const [needsSetup, setNeedsSetup] = useState(!collectionReady);
   const skipped = useRef<string[]>([]);
 
   async function draw(skipCurrent: boolean) {
@@ -71,6 +81,44 @@ export function PostStudio({
     }
     setPost(result.post);
     setCaption(fullCaption(result.post));
+    setSaved(null);
+  }
+
+  /**
+   * Save the post as it stands on screen.
+   *
+   * The caption goes up as edited, not as proposed: what is kept should be
+   * what was approved. Hashtags are split back out of the text box so the
+   * stored record keeps them as a list, which is what the gallery renders.
+   */
+  async function save() {
+    if (!post || !photo) return;
+    setBusy("save");
+    setError(null);
+
+    const { text, tags } = splitCaption(caption);
+    const result = await savePostToPocketBase({
+      dataUrl: post.image.dataUrl,
+      caption: text,
+      hashtags: tags,
+      altText: post.altText,
+      sourceImage: photo.id,
+      aspect: post.aspect,
+      imageModel: post.image.model,
+      captionModel: post.captionModel,
+    });
+    setBusy(null);
+
+    if (result.needsSetup) {
+      setNeedsSetup(true);
+      return;
+    }
+    if (result.error || !result.ok) {
+      setError(result.error ?? "Spremanje nije uspjelo.");
+      return;
+    }
+    setNeedsSetup(false);
+    setSaved(result.ok);
   }
 
   async function copy() {
@@ -127,6 +175,8 @@ export function PostStudio({
 
   return (
     <div className="flex flex-col gap-4">
+      {needsSetup && <SetupPanel schemaJson={schemaJson} />}
+
       {blocked && (
         <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
           Prije korištenja treba postaviti: {ready.missing.join(", ")}. Otvorite
@@ -271,10 +321,23 @@ export function PostStudio({
             <button type="button" onClick={copy} className={secondary}>
               {copied ? "Kopirano" : "Kopiraj opis"}
             </button>
-            <button type="button" onClick={download} className={primary}>
+            <button type="button" onClick={download} className={secondary}>
               Preuzmi sliku
             </button>
-            <span className="text-xs text-stone-500 dark:text-stone-400">
+            <button
+              type="button"
+              onClick={save}
+              disabled={busy !== null || saved !== null}
+              className={primary}
+            >
+              {busy === "save" ? "Spremam…" : saved ? "Spremljeno" : "Spremi u PocketBase"}
+            </button>
+            {saved && (
+              <span className="text-xs text-emerald-700 dark:text-emerald-400">
+                Vidljivo pod „Spremljeno”.
+              </span>
+            )}
+            <span className="w-full text-xs text-stone-500 dark:text-stone-400">
               Objavu i dalje postavljate sami — aplikacija ništa ne šalje na Instagram.
             </span>
           </div>
@@ -290,3 +353,4 @@ function fullCaption(post: MadePost): string {
     ? `${post.caption}\n\n${post.hashtags.join(" ")}`
     : post.caption;
 }
+

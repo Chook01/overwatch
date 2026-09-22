@@ -145,6 +145,32 @@ export function formatHashtags(tags: string[]): string[] {
   return out;
 }
 
+/**
+ * Split an edited caption back into prose and tags.
+ *
+ * The operator edits one text box, but the saved record keeps the two apart so
+ * the gallery can render them differently and a tag stays a tag.
+ *
+ * Only a trailing run of hashtag-only lines counts. A "#" in the middle of a
+ * sentence is part of the sentence, and a caption that ends in a real sentence
+ * has no tags at all rather than a guess at some.
+ */
+export function splitCaption(text: string): { text: string; tags: string[] } {
+  const lines = text.split("\n");
+  const tags: string[] = [];
+
+  while (lines.length > 0) {
+    const last = lines[lines.length - 1].trim();
+    if (last === "") { lines.pop(); continue; }
+    const words = last.split(/\s+/);
+    if (!words.every((w) => w.startsWith("#") && w.length > 1)) break;
+    tags.unshift(...words);
+    lines.pop();
+  }
+
+  return { text: lines.join("\n").trim(), tags };
+}
+
 export class PostError extends Error {
   readonly status?: number;
 

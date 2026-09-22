@@ -9,6 +9,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   aspectRatio, formatHashtags, imageSize, instagramWouldCrop, ratioDrift,
+  splitCaption,
 } from "./post.ts";
 import { pickRandom, type RawImage } from "./rawImages.ts";
 
@@ -114,4 +115,43 @@ test("a random of exactly 1 cannot fall off the end of the shelf", () => {
 
 test("an empty shelf gives nothing rather than throwing", () => {
   assert.equal(pickRandom([], []), null);
+});
+
+test("a caption splits into prose and the tags that trail it", () => {
+  const { text, tags } = splitCaption(
+    "Malo humora u kuhinji.\n\n#laserskograviranje #oklagija",
+  );
+  assert.equal(text, "Malo humora u kuhinji.");
+  assert.deepEqual(tags, ["#laserskograviranje", "#oklagija"]);
+});
+
+test("a hash inside a sentence stays inside the sentence", () => {
+  const { text, tags } = splitCaption("Daska #1 u ponudi ovog mjeseca.");
+  assert.equal(text, "Daska #1 u ponudi ovog mjeseca.");
+  assert.deepEqual(tags, []);
+});
+
+test("tags spread over several lines are all collected", () => {
+  const { text, tags } = splitCaption("Opis.\n\n#jedan #dva\n#tri");
+  assert.equal(text, "Opis.");
+  assert.deepEqual(tags, ["#jedan", "#dva", "#tri"]);
+});
+
+test("a caption with no tags keeps all of its text", () => {
+  const { text, tags } = splitCaption("Samo opis, bez oznaka.");
+  assert.equal(text, "Samo opis, bez oznaka.");
+  assert.deepEqual(tags, []);
+});
+
+test("a caption that is nothing but tags leaves no prose behind", () => {
+  const { text, tags } = splitCaption("#grb #daska");
+  assert.equal(text, "");
+  assert.deepEqual(tags, ["#grb", "#daska"]);
+});
+
+test("a bare hash is not a tag", () => {
+  // "#" alone on the last line would otherwise be saved as an empty tag.
+  const { text, tags } = splitCaption("Opis.\n#");
+  assert.equal(text, "Opis.\n#");
+  assert.deepEqual(tags, []);
 });

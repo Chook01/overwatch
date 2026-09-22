@@ -1,6 +1,8 @@
+import { POSTS_SCHEMA } from "@/lib/generatedPosts";
 import { ASPECTS } from "@/lib/post";
 import { readSettings } from "@/lib/settings";
-import { PostStudio } from "./PostStudio";
+import { listSavedPosts } from "./actions";
+import { ObjaveTabs } from "./ObjaveTabs";
 
 export const dynamic = "force-dynamic";
 
@@ -12,6 +14,11 @@ export default async function ObjavePage() {
   if (!settings.imageModel) missing.push("model za slike");
   if (!settings.visionModel) missing.push("slikovni model");
 
+  // Read here rather than from the browser, so the gallery has its first page
+  // before it paints and the missing-collection notice is on screen straight
+  // away instead of after a save fails.
+  const saved = await listSavedPosts(1);
+
   return (
     <div className="flex flex-col gap-4">
       <div>
@@ -22,9 +29,12 @@ export default async function ObjavePage() {
         </p>
       </div>
 
-      <PostStudio
+      <ObjaveTabs
         ready={missing.length === 0 ? { ok: true } : { ok: false, missing }}
         aspectLabel={ASPECTS[settings.postAspect].label}
+        schemaJson={JSON.stringify(POSTS_SCHEMA, null, 2)}
+        collectionReady={!saved.needsSetup}
+        savedInitial={saved}
       />
     </div>
   );
