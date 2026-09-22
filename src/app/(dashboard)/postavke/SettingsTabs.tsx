@@ -201,8 +201,9 @@ function ExtractionTab({
             <span>
               Provjeri vrijednosti u izvornom tekstu
               <span className="mt-0.5 block text-xs text-stone-500 dark:text-stone-400">
-                Telefon, poštanski broj i cijena moraju doslovno postojati u opisu. Odbacuje
-                izmišljene vrijednosti i opis koji pokušava dati naredbu.
+                Telefon, poštanski broj i cijena moraju postojati u opisu. Hvata izmišljene
+                vrijednosti. Ne sprječava opis koji sam nudi pogrešnu vrijednost — za to
+                služi pregled prije prihvaćanja.
               </span>
             </span>
           </label>
