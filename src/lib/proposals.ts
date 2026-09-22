@@ -20,6 +20,13 @@ export interface Proposal {
   model: string;
   ms: number;
   extractedAt: string;
+  /**
+   * The order's own `client` field, used when the note names no customer.
+   * Kept separately so the interface can say the name came from the order
+   * rather than from a reading of the note. Optional: proposals written
+   * before this existed are still in the queue.
+   */
+  nameFromOrder?: boolean;
   status: "pending" | "accepted" | "rejected";
   /** Set when accepted or rejected, so a run can be audited afterwards. */
   decidedAt?: string;

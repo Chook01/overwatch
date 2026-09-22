@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import type { Proposal } from "@/lib/proposals";
+import type { Extraction } from "@/lib/extract";
+import { PhotoGrid, type PhotoRef } from "@/components/PhotoGrid";
 import { acceptProposal, rejectProposal, runBatch, type RunState } from "./actions";
 
 const card =
@@ -17,9 +19,10 @@ const CONFIDENCE: Record<Proposal["extraction"]["confidence"], { label: string; 
 };
 
 export function ReviewQueue({
-  pending, tally, remaining, batchSize, configured,
+  pending, photos, tally, remaining, batchSize, configured,
 }: {
   pending: Proposal[];
+  photos: Record<string, PhotoRef[]>;
   tally: Record<Proposal["status"], number>;
   remaining: number | null;
   batchSize: number;
@@ -37,9 +40,17 @@ export function ReviewQueue({
     startTransition(() => {});
   }
 
-  function decide(orderId: string, accept: boolean) {
+  function accept(orderId: string, edited: Extraction) {
     setBusyId(orderId);
-    void (accept ? acceptProposal(orderId) : rejectProposal(orderId)).then((r) => {
+    void acceptProposal(orderId, edited).then((r) => {
+      setBusyId(null);
+      if (r.error) setRun({ error: r.error });
+    });
+  }
+
+  function reject(orderId: string) {
+    setBusyId(orderId);
+    void rejectProposal(orderId).then((r) => {
       setBusyId(null);
       if (r.error) setRun({ error: r.error });
     });
@@ -94,9 +105,10 @@ export function ReviewQueue({
             <ProposalCard
               key={p.orderId}
               proposal={p}
+              photos={photos[p.orderId] ?? []}
               busy={busyId === p.orderId}
-              onAccept={() => decide(p.orderId, true)}
-              onReject={() => decide(p.orderId, false)}
+              onAccept={(edited) => accept(p.orderId, edited)}
+              onReject={() => reject(p.orderId)}
             />
           ))}
         </ul>
@@ -105,21 +117,42 @@ export function ReviewQueue({
   );
 }
 
+const input =
+  "w-full rounded-md border border-stone-300 bg-white px-2 py-1.5 text-sm text-stone-900 placeholder:text-stone-400 focus:border-brass-600 focus:outline-none focus:ring-1 focus:ring-brass-600 dark:border-stone-600 dark:bg-stone-900 dark:text-stone-100";
+
+/** Empty input means "no value", not zero or an empty string. */
+const asText = (v: string) => (v.trim() === "" ? null : v.trim());
+const asNumber = (v: string) => (v.trim() === "" ? null : Number(v));
+
 function ProposalCard({
-  proposal, busy, onAccept, onReject,
+  proposal, photos, busy, onAccept, onReject,
 }: {
   proposal: Proposal;
+  photos: PhotoRef[];
   busy: boolean;
-  onAccept: () => void;
+  onAccept: (edited: Extraction) => void;
   onReject: () => void;
 }) {
-  const e = proposal.extraction;
-  const conf = CONFIDENCE[e.confidence];
-  const total =
-    e.totalPriceKm ??
-    (e.items.some((i) => i.unitPriceKm !== null)
-      ? e.items.reduce((s, i) => s + (i.unitPriceKm ?? 0) * i.quantity, 0)
-      : null);
+  // Seeded from the proposal, then owned by the reviewer. Editing here rather
+  // than after accepting means a wrong reading never reaches the order at all.
+  const [draft, setDraft] = useState<Extraction>(proposal.extraction);
+  const conf = CONFIDENCE[proposal.extraction.confidence];
+
+  const computed = draft.items.some((i) => i.unitPriceKm !== null)
+    ? draft.items.reduce((s, i) => s + (i.unitPriceKm ?? 0) * i.quantity, 0)
+    : null;
+  const total = draft.totalPriceKm ?? computed;
+
+  function setCustomer(field: keyof Extraction["customer"], value: string) {
+    setDraft((d) => ({ ...d, customer: { ...d.customer, [field]: asText(value) } }));
+  }
+
+  function setItem(index: number, patch: Partial<Extraction["items"][number]>) {
+    setDraft((d) => ({
+      ...d,
+      items: d.items.map((item, i) => (i === index ? { ...item, ...patch } : item)),
+    }));
+  }
 
   return (
     <li className={card}>
@@ -148,7 +181,7 @@ function ProposalCard({
         <span className="ml-auto flex gap-2">
           <button
             type="button"
-            onClick={onAccept}
+            onClick={() => onAccept(draft)}
             disabled={busy}
             className="rounded-md bg-brass-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-brass-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-600 disabled:opacity-50 dark:bg-brass-400 dark:text-stone-900 dark:hover:bg-brass-300"
           >
@@ -165,57 +198,198 @@ function ProposalCard({
         </span>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2">
-        <div>
-          <p className={`${legend} mb-1.5`}>Opis naloga</p>
-          <pre className="max-h-52 overflow-auto rounded-md border border-stone-200 bg-stone-50 p-3 text-xs leading-relaxed whitespace-pre-wrap text-stone-700 dark:border-stone-700 dark:bg-stone-950 dark:text-stone-300">
-            {proposal.note}
-          </pre>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div className="flex flex-col gap-3">
+          <div>
+            <p className={`${legend} mb-1.5`}>Opis naloga</p>
+            <pre className="max-h-52 overflow-auto rounded-md border border-stone-200 bg-stone-50 p-3 text-xs leading-relaxed whitespace-pre-wrap text-stone-700 dark:border-stone-700 dark:bg-stone-950 dark:text-stone-300">
+              {proposal.note}
+            </pre>
+          </div>
+
+          {photos.length > 0 && (
+            <div>
+              <p className={`${legend} mb-1.5`}>Fotografije naloga</p>
+              <PhotoGrid photos={photos} />
+            </div>
+          )}
         </div>
 
         <div className="flex flex-col gap-3">
           <div>
-            <p className={`${legend} mb-1.5`}>Stavke</p>
-            {e.items.length === 0 ? (
+            <div className="mb-1.5 flex items-center justify-between gap-3">
+              <p className={legend}>Stavke</p>
+              <button
+                type="button"
+                onClick={() =>
+                  setDraft((d) => ({
+                    ...d,
+                    items: [...d.items, { product: "", size: null, quantity: 1, unitPriceKm: null }],
+                  }))
+                }
+                className="text-xs text-brass-700 hover:underline dark:text-brass-300"
+              >
+                Dodaj stavku
+              </button>
+            </div>
+
+            {draft.items.length === 0 ? (
               <p className="text-sm text-stone-400 dark:text-stone-500">Nijedna prepoznata.</p>
             ) : (
-              <ul className="flex flex-col gap-1 text-sm">
-                {e.items.map((item, i) => (
-                  <li key={i} className="flex items-baseline gap-2">
-                    <span className="tabular-nums text-stone-500 dark:text-stone-400">
-                      {item.quantity}×
-                    </span>
-                    <span className="min-w-0 truncate">{item.product}</span>
-                    {item.size && (
-                      <span className="text-xs text-stone-500 dark:text-stone-400">({item.size})</span>
-                    )}
-                    <span className="ml-auto shrink-0 tabular-nums text-stone-500 dark:text-stone-400">
-                      {item.unitPriceKm !== null ? `${item.unitPriceKm} KM` : "—"}
-                    </span>
+              <ul className="flex flex-col gap-1.5">
+                {draft.items.map((item, i) => (
+                  <li key={i} className="flex items-center gap-1.5">
+                    <input
+                      aria-label="Proizvod"
+                      value={item.product}
+                      onChange={(e) => setItem(i, { product: e.target.value })}
+                      className={`${input} flex-1`}
+                    />
+                    <input
+                      aria-label="Veličina"
+                      value={item.size ?? ""}
+                      placeholder="vel."
+                      onChange={(e) => setItem(i, { size: asText(e.target.value) })}
+                      className={`${input} w-20`}
+                    />
+                    <input
+                      aria-label="Količina"
+                      type="number"
+                      min={1}
+                      value={item.quantity}
+                      onChange={(e) => setItem(i, { quantity: Math.max(1, Number(e.target.value) || 1) })}
+                      className={`${input} w-16 tabular-nums`}
+                    />
+                    <input
+                      aria-label="Cijena po komadu"
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={item.unitPriceKm ?? ""}
+                      placeholder="KM"
+                      onChange={(e) => setItem(i, { unitPriceKm: asNumber(e.target.value) })}
+                      className={`${input} w-20 tabular-nums`}
+                    />
+                    <button
+                      type="button"
+                      aria-label="Ukloni stavku"
+                      onClick={() =>
+                        setDraft((d) => ({ ...d, items: d.items.filter((_, j) => j !== i) }))
+                      }
+                      className="shrink-0 rounded-md px-1.5 py-1 text-stone-400 hover:bg-stone-100 hover:text-red-700 dark:hover:bg-stone-800 dark:hover:text-red-400"
+                    >
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+                        <path d="M6 6l12 12M18 6L6 18" />
+                      </svg>
+                    </button>
                   </li>
                 ))}
               </ul>
             )}
           </div>
 
-          <dl className="flex flex-col gap-1.5 border-t border-stone-200 pt-3 text-sm dark:border-stone-700">
-            <Row term="Ukupno" value={total !== null ? `${total} KM` : "—"} strong />
-            <Row term="Kupac" value={e.customer.name ?? "—"} />
-            <Row term="Telefon" value={e.customer.phone ?? "—"} />
-            <Row
-              term="Adresa"
-              value={
-                [e.customer.street, e.customer.postcode, e.customer.city]
-                  .filter(Boolean)
-                  .join(", ") || "—"
-              }
-            />
-            {e.engraving && <Row term="Gravura" value={e.engraving} />}
-            {e.unparsed && <Row term="Neraspoređeno" value={e.unparsed} />}
-          </dl>
+          <div className="flex flex-col gap-2 border-t border-stone-200 pt-3 dark:border-stone-700">
+            <Labelled label="Ukupno (KM)" hint={
+              draft.totalPriceKm === null && computed !== null
+                ? `Zbroj stavki: ${computed}`
+                : undefined
+            }>
+              <input
+                type="number"
+                min={0}
+                step="0.01"
+                value={draft.totalPriceKm ?? ""}
+                placeholder={computed !== null ? String(computed) : "—"}
+                onChange={(e) => setDraft((d) => ({ ...d, totalPriceKm: asNumber(e.target.value) }))}
+                className={`${input} tabular-nums`}
+              />
+            </Labelled>
+
+            <Labelled
+              label="Kupac"
+              hint={proposal.nameFromOrder ? "Preuzeto iz polja Klijent na nalogu." : undefined}
+            >
+              <input
+                value={draft.customer.name ?? ""}
+                onChange={(e) => setCustomer("name", e.target.value)}
+                className={input}
+              />
+            </Labelled>
+
+            <Labelled label="Telefon">
+              <input
+                value={draft.customer.phone ?? ""}
+                onChange={(e) => setCustomer("phone", e.target.value)}
+                className={input}
+              />
+            </Labelled>
+
+            <Labelled label="Ulica">
+              <input
+                value={draft.customer.street ?? ""}
+                onChange={(e) => setCustomer("street", e.target.value)}
+                className={input}
+              />
+            </Labelled>
+
+            <div className="grid grid-cols-[6rem_1fr] gap-2">
+              <Labelled label="Poštanski br.">
+                <input
+                  value={draft.customer.postcode ?? ""}
+                  onChange={(e) => setCustomer("postcode", e.target.value)}
+                  className={`${input} tabular-nums`}
+                />
+              </Labelled>
+              <Labelled label="Mjesto">
+                <input
+                  value={draft.customer.city ?? ""}
+                  onChange={(e) => setCustomer("city", e.target.value)}
+                  className={input}
+                />
+              </Labelled>
+            </div>
+
+            <Labelled label="Gravura">
+              <input
+                value={draft.engraving ?? ""}
+                onChange={(e) => setDraft((d) => ({ ...d, engraving: asText(e.target.value) }))}
+                className={input}
+              />
+            </Labelled>
+
+            {draft.unparsed && (
+              <p className="text-xs text-stone-500 dark:text-stone-400">
+                <span className="font-medium">Neraspoređeno:</span> {draft.unparsed}
+              </p>
+            )}
+
+            <p className="pt-1 text-xs text-stone-500 dark:text-stone-400">
+              Na nalog se upisuje{" "}
+              <span className="font-medium tabular-nums text-stone-700 dark:text-stone-300">
+                {total !== null ? `${total} KM` : "bez cijene"}
+              </span>
+              . Opis naloga ostaje nepromijenjen.
+            </p>
+          </div>
         </div>
       </div>
     </li>
+  );
+}
+
+function Labelled({
+  label, hint, children,
+}: {
+  label: string;
+  hint?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <span className="text-xs text-stone-500 dark:text-stone-400">{label}</span>
+      {children}
+      {hint && <span className="text-xs text-stone-400 dark:text-stone-500">{hint}</span>}
+    </div>
   );
 }
 
@@ -228,17 +402,3 @@ function Stat({ label, value }: { label: string; value: number | string }) {
   );
 }
 
-function Row({ term, value, strong }: { term: string; value: string; strong?: boolean }) {
-  return (
-    <div className="flex justify-between gap-4">
-      <dt className="shrink-0 text-stone-400 dark:text-stone-500">{term}</dt>
-      <dd
-        className={`m-0 min-w-0 text-right ${
-          strong ? "font-medium tabular-nums" : "text-stone-700 dark:text-stone-300"
-        }`}
-      >
-        {value}
-      </dd>
-    </div>
-  );
-}

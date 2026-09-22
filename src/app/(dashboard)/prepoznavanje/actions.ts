@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { auth } from "@/auth";
-import { extractNote, ExtractError } from "@/lib/extract";
+import { extractNote, ExtractError, Extraction } from "@/lib/extract";
 import { listAllOrders, updateOrder, PbError } from "@/lib/pocketbase";
 import { readSettings } from "@/lib/settings";
 import {
@@ -60,10 +60,24 @@ export async function runBatch(): Promise<RunState> {
   for (const order of queue) {
     try {
       const result = await extractNote(order.id, order.description, settings);
+
+      // The note often does not name the customer because the order already
+      // does. Falling back costs nothing and saves retyping a name that is
+      // sitting one field away.
+      const named = result.extraction.customer.name !== null;
+      const fallback = !named && order.client.trim().length > 0;
+      const extraction = fallback
+        ? {
+            ...result.extraction,
+            customer: { ...result.extraction.customer, name: order.client.trim() },
+          }
+        : result.extraction;
+
       done.push({
         orderId: order.id,
         note: order.description,
-        extraction: result.extraction,
+        nameFromOrder: fallback,
+        extraction,
         discrepancies: result.discrepancies,
         model: result.model,
         ms: result.ms,
@@ -92,11 +106,19 @@ export type DecideState = { ok?: string; error?: string };
 /**
  * Accept a proposal: write it onto the order in PocketBase.
  *
+ * Takes the values as edited on screen, not as proposed. The source check is
+ * deliberately not re-run over them — it exists to catch a model inventing a
+ * phone number, and a person typing one they know is the whole point of the
+ * review step.
+ *
  * The note itself is left untouched. It is the original record of what the
  * customer asked for, and these fields are a reading of it — overwriting the
  * source with a summary would lose anything the reading missed.
  */
-export async function acceptProposal(orderId: string): Promise<DecideState> {
+export async function acceptProposal(
+  orderId: string,
+  edited: unknown,
+): Promise<DecideState> {
   const session = await auth();
   if (!session?.user) return { error: "Niste prijavljeni." };
 
@@ -104,13 +126,21 @@ export async function acceptProposal(orderId: string): Promise<DecideState> {
   const proposal = store[orderId];
   if (!proposal) return { error: "Prijedlog ne postoji." };
 
+  // Re-validated because it arrives from the browser, not because the person
+  // is not trusted: a number field can still hand back an empty string.
+  const parsed = Extraction.safeParse(edited);
+  if (!parsed.success) {
+    return { error: `Neispravna vrijednost: ${parsed.error.issues[0]?.path.join(".")}` };
+  }
+  const extraction = parsed.data;
+
   const body = new FormData();
-  const total = totalFor(proposal.extraction);
+  const total = totalFor(extraction);
   if (total !== null) body.append("price", String(total));
-  body.append("customer_name", proposal.extraction.customer.name ?? "");
-  body.append("customer_phone", proposal.extraction.customer.phone ?? "");
-  body.append("customer_address", addressLines(proposal.extraction));
-  body.append("items", JSON.stringify(proposal.extraction.items));
+  body.append("customer_name", extraction.customer.name ?? "");
+  body.append("customer_phone", extraction.customer.phone ?? "");
+  body.append("customer_address", addressLines(extraction));
+  body.append("items", JSON.stringify(extraction.items));
   body.append("extracted_at", proposal.extractedAt);
 
   try {
@@ -127,6 +157,9 @@ export async function acceptProposal(orderId: string): Promise<DecideState> {
   await updateProposal(orderId, {
     status: "accepted",
     decidedAt: new Date().toISOString(),
+    // Stored as accepted so the queue shows what was actually written, not
+    // what was first suggested.
+    extraction,
     error: undefined,
   });
   revalidatePath("/prepoznavanje");

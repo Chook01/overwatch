@@ -1,5 +1,5 @@
 import { auth } from "@/auth";
-import { listAllOrders, PbError } from "@/lib/pocketbase";
+import { fileUrl, listAllOrders, PbError } from "@/lib/pocketbase";
 import { readClientSettings } from "@/lib/settings";
 import { counts, listProposals } from "@/lib/proposals";
 import { ReviewQueue } from "./ReviewQueue";
@@ -13,10 +13,24 @@ export default async function PrepoznavanjePage() {
   ]);
 
   let remaining: number | null = null;
+  // Photographs are looked up here rather than copied into the proposal: they
+  // belong to the order and can change after a note has been read.
+  const photos: Record<string, { thumb: string; full: string; isVector: boolean }[]> = {};
+
   try {
     const orders = await listAllOrders(session?.user?.pbToken);
     const withNote = orders.filter((o) => o.description.trim().length > 0).length;
     remaining = withNote - (tally.pending + tally.accepted + tally.rejected);
+
+    const wanted = new Set(pending.map((p) => p.orderId));
+    for (const order of orders) {
+      if (!wanted.has(order.id)) continue;
+      photos[order.id] = order.images.map((filename) => ({
+        thumb: fileUrl(order, filename),
+        full: fileUrl(order, filename),
+        isVector: filename.toLowerCase().endsWith(".svg"),
+      }));
+    }
   } catch (error) {
     if (!(error instanceof PbError)) throw error;
   }
@@ -33,6 +47,7 @@ export default async function PrepoznavanjePage() {
 
       <ReviewQueue
         pending={pending}
+        photos={photos}
         tally={tally}
         remaining={remaining}
         batchSize={settings.batchSize}

@@ -140,6 +140,11 @@ The model's answer is a **proposal, never a fact**:
   not migrated away from.
 - Accepting writes the fields onto the order and **leaves `description`
   alone** — it is the original record, and these fields are a reading of it.
+- The reviewer edits before accepting, and the source check is **not** re-run
+  over their edits. It exists to catch a model inventing a phone number; a
+  person typing one they know is the point of the review step.
+- When the note names no customer, the order's own `client` falls in, flagged
+  so the screen can say where the name came from.
 
 Settings (`lib/settings.ts`, server-only) hold the key, model and prompt in
 `data/settings.json`. The key is never sent to the browser: the field renders
