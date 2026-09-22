@@ -7,10 +7,38 @@ import { Logo } from "./Logo";
 import { ThemeToggle } from "./ThemeToggle";
 import { LogoutButton } from "./LogoutButton";
 
+/**
+ * Line icons drawn at the same weight as the rest of the interface (1.7 on a
+ * 24 grid, rendered at 16). They take `currentColor`, so an active link tints
+ * its icon brass without a second rule.
+ */
+const ICON = {
+  nalozi: (
+    <>
+      <circle cx="5" cy="7" r="1" />
+      <circle cx="5" cy="12" r="1" />
+      <circle cx="5" cy="17" r="1" />
+      <path d="M9.5 7h10M9.5 12h10M9.5 17h10" />
+    </>
+  ),
+  novi: (
+    <>
+      <rect x="4" y="4" width="16" height="16" rx="2" />
+      <path d="M12 9v6M9 12h6" />
+    </>
+  ),
+  statistika: (
+    <>
+      <path d="M4.5 19.5h15" />
+      <path d="M8 19.5v-4M12 19.5v-8M16 19.5v-12" />
+    </>
+  ),
+};
+
 const LINKS = [
-  { href: "/nalozi", label: "Nalozi" },
-  { href: "/nalozi/novi", label: "Novi nalog" },
-  { href: "/statistika", label: "Statistika" },
+  { href: "/nalozi", label: "Nalozi", icon: ICON.nalozi },
+  { href: "/nalozi/novi", label: "Novi nalog", icon: ICON.novi },
+  { href: "/statistika", label: "Statistika", icon: ICON.statistika },
 ];
 
 function isActive(pathname: string, href: string) {
@@ -89,12 +117,26 @@ export function Sidebar({ name }: { name: string }) {
                 key={link.href}
                 href={link.href}
                 aria-current={active ? "page" : undefined}
-                className={`rounded-md px-3 py-2 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-600 ${
+                className={`flex items-center gap-2.5 rounded-md px-3 py-2 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-600 ${
                   active
                     ? "bg-brass-50 font-medium text-brass-800 dark:bg-stone-800 dark:text-brass-300"
                     : "text-stone-600 hover:bg-stone-100 hover:text-stone-900 dark:text-stone-400 dark:hover:bg-stone-800 dark:hover:text-stone-100"
                 }`}
               >
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="shrink-0"
+                  aria-hidden
+                >
+                  {link.icon}
+                </svg>
                 {link.label}
               </Link>
             );
