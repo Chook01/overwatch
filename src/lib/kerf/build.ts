@@ -239,9 +239,58 @@ function rasterAsSet(S: KerfSettings, lay: Layout): Raster {
   return { bin, w, h, bars };
 }
 
+/**
+ * Join a glyph's marks to its own body, inside that glyph's own bitmap.
+ *
+ * Done here rather than on the finished word because this is the last point at
+ * which a dot is known to belong to a particular letter. Afterwards everything
+ * is one raster, and the nearest ink to an "i" tittle in joined script is very
+ * often the neighbouring letter — which is how the dot ends up welded to the
+ * wrong stroke.
+ *
+ * The largest component is the letter; everything else is slid into it.
+ */
+function weldGlyph(gb: Mask, gW: number, gH: number, overlapPx: number): Mask {
+  const { comps, lab } = label(gb, gW, gH);
+  if (comps.length < 2) return gb;
+
+  let body = comps[0];
+  for (const c of comps) if (c.area > body.area) body = c;
+
+  for (const mk of comps) {
+    if (mk.id === body.id) continue;
+    const cp = closestPair(mk, body, gW);
+    if (!isFinite(cp.d)) continue;
+
+    const ax = cp.pa % gW, ay = (cp.pa - ax) / gW;
+    const bx = cp.pb % gW, by = (cp.pb - bx) / gW;
+    const len = Math.hypot(bx - ax, by - ay);
+    if (len < 0.5) continue;
+
+    const travel = cp.d + Math.max(1, overlapPx);
+    const dx = Math.round(((bx - ax) / len) * travel);
+    const dy = Math.round(((by - ay) / len) * travel);
+    if (!dx && !dy) continue;
+
+    const px: number[] = [];
+    for (let y = mk.y0; y <= mk.y1; y++) {
+      const row = y * gW;
+      for (let x = mk.x0; x <= mk.x1; x++) if (lab[row + x] === mk.id) px.push(row + x);
+    }
+    for (const i of px) gb[i] = 0;
+    for (const i of px) {
+      const x = i % gW, y = (i - x) / gW;
+      const X = x + dx, Y = y + dy;
+      if (X >= 0 && X < gW && Y >= 0 && Y < gH) gb[Y * gW + X] = 1;
+    }
+  }
+  return gb;
+}
+
 function glyphBitmap(
   gctx: CanvasRenderingContext2D, family: string,
   ch: string, m: TextMetrics, fontPx: number, r: number, padG: number,
+  weld: boolean, overlapPx: number,
 ) {
   const gW = Math.ceil(m.actualBoundingBoxLeft + m.actualBoundingBoxRight) + 2 * padG;
   const gH = Math.ceil(m.actualBoundingBoxAscent + m.actualBoundingBoxDescent) + 2 * padG;
@@ -255,6 +304,9 @@ function glyphBitmap(
   let gb: Mask = new Uint8Array(gW * gH);
   for (let i = 0, n = gW * gH; i < n; i++) gb[i] = data[i * 4 + 3] >= 128 ? 1 : 0;
   gb = dilate(gb, gW, gH, r);
+  // Marks are attached before the glyph is placed, while it is still known
+  // which letter they belong to.
+  if (weld) gb = weldGlyph(gb, gW, gH, overlapPx);
   return { gb, gW, gH };
 }
 
@@ -306,7 +358,9 @@ function tightenLine(S: KerfSettings, text: string, lay: Layout) {
     if (!it.ink) { prevInk = false; continue; }
 
     const m = it.m;
-    const { gb, gW, gH } = glyphBitmap(gctx, S.fontFamily, it.ch, m, fontPx, r, padG);
+    const { gb, gW, gH } = glyphBitmap(
+      gctx, S.fontFamily, it.ch, m, fontPx, r, padG, S.joinDots, overlapPx,
+    );
     const gleft = new Int32Array(gH).fill(-1);
     for (let y = 0; y < gH; y++) {
       const row = y * gW;
