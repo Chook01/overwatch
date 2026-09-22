@@ -105,10 +105,21 @@ export function addressLines(extraction: Extraction): string {
     .join("\n");
 }
 
-/** The price to record: an explicit total, else the items added up. */
+/**
+ * The price to record: an explicit total, else the items added up.
+ *
+ * A total of 0 with nothing priced beneath it is read as "no price", not as
+ * free. It is what a model returns when it should have returned null, and
+ * carrying it through would count the order as a genuine zero in every total.
+ * A reviewer who means zero types it, and that path does not come here.
+ */
 export function totalFor(extraction: Extraction): number | null {
-  if (extraction.totalPriceKm !== null) return extraction.totalPriceKm;
   const priced = extraction.items.filter((i) => i.unitPriceKm !== null);
-  if (priced.length === 0) return null;
-  return priced.reduce((sum, i) => sum + (i.unitPriceKm ?? 0) * i.quantity, 0);
+  const summed = priced.length
+    ? priced.reduce((sum, i) => sum + (i.unitPriceKm ?? 0) * i.quantity, 0)
+    : null;
+
+  if (extraction.totalPriceKm === 0 && summed === null) return null;
+  if (extraction.totalPriceKm !== null) return extraction.totalPriceKm;
+  return summed;
 }

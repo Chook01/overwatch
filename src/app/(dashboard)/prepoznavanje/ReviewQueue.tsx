@@ -5,7 +5,7 @@ import { useState, useTransition } from "react";
 import type { Proposal } from "@/lib/proposals";
 import type { Extraction } from "@/lib/extract";
 import { PhotoGrid, type PhotoRef } from "@/components/PhotoGrid";
-import { acceptProposal, rejectProposal, runBatch, type RunState } from "./actions";
+import { acceptProposal, rejectProposal, rereadOrders, runBatch, type RunState } from "./actions";
 
 const card =
   "rounded-lg border border-stone-200 bg-white p-4 dark:border-stone-700 dark:bg-stone-900";
@@ -19,13 +19,15 @@ const CONFIDENCE: Record<Proposal["extraction"]["confidence"], { label: string; 
 };
 
 export function ReviewQueue({
-  pending, context, tally, remaining, batchSize, configured,
+  pending, context, tally, remaining, suspect, batchSize, configured,
 }: {
   pending: Proposal[];
   /** The live order behind each proposal: its client name and photographs. */
   context: Record<string, { client: string; photos: PhotoRef[] }>;
   tally: Record<Proposal["status"], number>;
   remaining: number | null;
+  /** Accepted orders recorded at a price of 0, which usually means unknown. */
+  suspect: { id: string; client: string }[];
   batchSize: number;
   configured: boolean;
 }) {
@@ -37,6 +39,13 @@ export function ReviewQueue({
   async function start() {
     setRunning(true);
     setRun(await runBatch());
+    setRunning(false);
+    startTransition(() => {});
+  }
+
+  async function reread() {
+    setRunning(true);
+    setRun(await rereadOrders(suspect.map((o) => o.id)));
     setRunning(false);
     startTransition(() => {});
   }
@@ -81,6 +90,27 @@ export function ReviewQueue({
           </button>
         </div>
       </section>
+
+      {suspect.length > 0 && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm dark:border-amber-900 dark:bg-amber-950/40">
+          <p className="font-medium text-amber-800 dark:text-amber-300">
+            {suspect.length} prihvaćenih naloga ima cijenu 0
+          </p>
+          <p className="mt-1 text-amber-800/80 dark:text-amber-400/80">
+            Ranije je 0 zapisivana kad cijena u opisu uopće ne postoji. Ponovno
+            čitanje vraća ih u pregled s novim pravilima — {suspect.map((o) => o.client || "bez imena").slice(0, 4).join(", ")}
+            {suspect.length > 4 ? ` i još ${suspect.length - 4}` : ""}.
+          </p>
+          <button
+            type="button"
+            onClick={reread}
+            disabled={running || !configured}
+            className="mt-3 rounded-md border border-amber-700 px-3 py-1.5 text-sm font-medium text-amber-800 hover:bg-amber-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-700 disabled:opacity-50 dark:border-amber-600 dark:text-amber-300 dark:hover:bg-amber-950"
+          >
+            {running ? "Čitanje…" : `Ponovno pročitaj ${suspect.length}`}
+          </button>
+        </div>
+      )}
 
       {run && (
         <p

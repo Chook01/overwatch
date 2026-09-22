@@ -13,6 +13,10 @@ export default async function PrepoznavanjePage() {
   ]);
 
   let remaining: number | null = null;
+  // Orders accepted before the zero-price rules, which are the ones most
+  // likely to be wrong and are otherwise unreachable: a run only picks up
+  // notes that have never been read.
+  let suspect: { id: string; client: string }[] = [];
   // Looked up here rather than copied into the proposal: the client name and
   // the photographs belong to the order and can change after a note has been
   // read. It also means proposals queued before this existed get them too.
@@ -25,6 +29,10 @@ export default async function PrepoznavanjePage() {
     const orders = await listAllOrders(session?.user?.pbToken);
     const withNote = orders.filter((o) => o.description.trim().length > 0).length;
     remaining = withNote - (tally.pending + tally.accepted + tally.rejected);
+
+    suspect = orders
+      .filter((o) => o.extractedAt !== "" && o.price === 0)
+      .map((o) => ({ id: o.id, client: o.client }));
 
     const wanted = new Set(pending.map((p) => p.orderId));
     for (const order of orders) {
@@ -57,6 +65,7 @@ export default async function PrepoznavanjePage() {
         context={context}
         tally={tally}
         remaining={remaining}
+        suspect={suspect}
         batchSize={settings.batchSize}
         configured={settings.hasApiKey && settings.model.length > 0}
       />

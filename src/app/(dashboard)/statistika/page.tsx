@@ -54,6 +54,15 @@ export default async function StatistikaPage(props: PageProps<"/statistika">) {
     ? durations.reduce((a, b) => a + b, 0) / durations.length / 86_400_000
     : null;
 
+  // Revenue counts only orders that carry a price. An order nobody has priced
+  // is unknown, not free, so it is excluded and said to be excluded — an
+  // average over the whole register would otherwise read far too low.
+  const priced = orders.filter((o) => o.price !== null);
+  const revenue = priced.reduce((sum, o) => sum + (o.price ?? 0), 0);
+  const paidPriced = priced.filter((o) => o.status === "payment");
+  const paidRevenue = paidPriced.reduce((sum, o) => sum + (o.price ?? 0), 0);
+  const average = priced.length ? revenue / priced.length : null;
+
   const byLocation = Object.entries(
     orders.reduce<Record<string, number>>((acc, o) => {
       acc[o.location] = (acc[o.location] ?? 0) + 1;
@@ -91,7 +100,29 @@ export default async function StatistikaPage(props: PageProps<"/statistika">) {
       </nav>
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <Tile
+          label="Prihod"
+          value={priced.length ? `${Math.round(revenue).toLocaleString("hr-HR")} KM` : "—"}
+          hint={
+            priced.length
+              ? `iz ${count(priced.length, ORDERS)} s cijenom · ${orders.length - priced.length} bez`
+              : "nijedan nalog nema cijenu"
+          }
+        />
+        <Tile
+          label="Naplaćeno"
+          value={paidPriced.length ? `${Math.round(paidRevenue).toLocaleString("hr-HR")} KM` : "—"}
+          hint={`${count(paidPriced.length, ORDERS)} sa statusom Plaćeno`}
+        />
+        <Tile
+          label="Prosječan nalog"
+          value={average !== null ? `${Math.round(average).toLocaleString("hr-HR")} KM` : "—"}
+          hint={average !== null ? "samo nalozi s cijenom" : "nema podataka"}
+        />
         <Tile label="Naloga" value={orders.length} hint={`od ukupno ${scoped.length}`} />
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         <Tile
           label="U izradi"
           value={open.length}

@@ -145,6 +145,13 @@ The model's answer is a **proposal, never a fact**:
   person typing one they know is the point of the review step.
 - When the note names no customer, the order's own `client` falls in, flagged
   so the screen can say where the name came from.
+- **Zero is never an extracted price.** A model answers 0 where it means "no
+  price", and half the first twelve orders were recorded as free that way. The
+  check rejects a proposed 0 outright, `totalFor` will not record a bare zero,
+  and the prompt forbids it. A reviewer who means zero types it — their edits
+  do not come through the check.
+- Revenue counts only orders that carry a price, and says how many were
+  excluded. An unpriced order is unknown, not free.
 
 Settings (`lib/settings.ts`, server-only) hold the key, model and prompt in
 `data/settings.json`. The key is never sent to the browser: the field renders

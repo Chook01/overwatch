@@ -176,3 +176,72 @@ export async function rejectProposal(orderId: string): Promise<DecideState> {
   revalidatePath("/prepoznavanje");
   return { ok: "Odbačeno." };
 }
+
+/**
+ * Read a set of notes again, replacing whatever was proposed for them before.
+ *
+ * Used after a change to the prompt or the checker: the orders already
+ * accepted under the old rules are the ones most likely to be wrong, and they
+ * are not otherwise reachable, since a run only picks up notes never read.
+ */
+export async function rereadOrders(orderIds: string[]): Promise<RunState> {
+  const session = await auth();
+  if (!session?.user) return { error: "Niste prijavljeni." };
+  if (orderIds.length === 0) return { ran: 0, ms: 0 };
+
+  const settings = await readSettings();
+  if (!settings.apiKey || !settings.model) {
+    return { error: "Nije postavljen API ključ ili model. Otvorite Postavke." };
+  }
+
+  let orders;
+  try {
+    orders = await listAllOrders(session.user.pbToken);
+  } catch (error) {
+    return { error: error instanceof PbError ? error.message : "PocketBase nije dostupan." };
+  }
+
+  const wanted = new Set(orderIds);
+  const queue = orders.filter((o) => wanted.has(o.id) && o.description.trim().length > 0);
+
+  const started = Date.now();
+  const done: Proposal[] = [];
+  let failed = 0;
+  let firstError: string | undefined;
+
+  for (const order of queue) {
+    try {
+      const result = await extractNote(order.id, order.description, settings);
+      const named = result.extraction.customer.name !== null;
+      const fallback = !named && order.client.trim().length > 0;
+
+      done.push({
+        orderId: order.id,
+        note: order.description,
+        nameFromOrder: fallback,
+        extraction: fallback
+          ? {
+              ...result.extraction,
+              customer: { ...result.extraction.customer, name: order.client.trim() },
+            }
+          : result.extraction,
+        discrepancies: result.discrepancies,
+        model: result.model,
+        ms: result.ms,
+        extractedAt: result.extractedAt,
+        // Back to pending: the point is that a person looks at it again.
+        status: "pending",
+      });
+    } catch (error) {
+      failed++;
+      const message = error instanceof ExtractError ? error.message : String(error);
+      firstError ??= message;
+      if (error instanceof ExtractError && (error.status === 401 || error.status === 404)) break;
+    }
+    if (settings.requestDelayMs) await sleep(settings.requestDelayMs);
+  }
+
+  if (done.length) await putProposals(done);
+  revalidatePath("/prepoznavanje");
+  return { ran: done.length, failed, ms: Date.now() - started, firstError };
+}

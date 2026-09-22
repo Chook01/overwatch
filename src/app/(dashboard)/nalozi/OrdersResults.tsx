@@ -121,11 +121,11 @@ function Table({ orders }: { orders: Order[] }) {
       <table className="w-full border-collapse text-sm">
         <thead>
           <tr className="border-b border-stone-200 dark:border-stone-700">
-            {["Klijent", "Status", "Lokacija", "Pošiljka", "Ažurirano"].map((h, i) => (
+            {["Klijent", "Status", "Lokacija", "Cijena", "Pošiljka", "Ažurirano"].map((h, i) => (
               <th
                 key={h}
                 className={`px-4 py-2.5 text-xs font-medium tracking-wide whitespace-nowrap text-stone-400 uppercase dark:text-stone-500 ${
-                  i === 4 ? "text-right" : "text-left"
+                  i >= 3 && i !== 4 ? "text-right" : "text-left"
                 }`}
               >
                 {h}
@@ -162,6 +162,9 @@ function Table({ orders }: { orders: Order[] }) {
               </td>
               <td className="px-4 py-3 align-middle whitespace-nowrap text-stone-500 dark:text-stone-400">
                 {LOCATION_LABEL[order.location]}
+              </td>
+              <td className="px-4 py-3 text-right align-middle whitespace-nowrap tabular-nums text-stone-500 dark:text-stone-400">
+                {order.price !== null ? `${order.price} KM` : "—"}
               </td>
               <td className="px-4 py-3 align-middle text-xs tracking-wide whitespace-nowrap tabular-nums text-stone-500 dark:text-stone-400">
                 {order.trackingNumber || "—"}

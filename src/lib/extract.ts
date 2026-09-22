@@ -71,21 +71,37 @@ function occursAsPhone(value: string, note: string): boolean {
   return digits(note).includes(v);
 }
 
+/** The numbers written in a note, decimal comma or point. */
+function numbersIn(note: string): number[] {
+  return (note.match(/\d+(?:[.,]\d+)?/g) ?? [])
+    .map((token) => Number(token.replace(",", ".")))
+    .filter((n) => Number.isFinite(n));
+}
+
 /**
- * A price or postcode, compared against the whole numbers written in the note.
+ * A price, compared against the whole numbers written in the note.
  *
- * Not digit-soup: a price of 40 must come from a "40" in the text, not from
- * the tail of "45x20cm". Run together, those digits would match almost
- * anything. Leading zeros are normalised so "0" and "000" agree.
+ * Not digit-soup: 40 must come from a "40" in the text, not from the tail of
+ * "45x20cm". Run together, those digits match almost anything.
+ *
+ * Zero is never evidence. Leading zeros used to be normalised, so a note
+ * reading "10 000KM" contained a "000" that satisfied a proposed price of 0 —
+ * which is how half the first twelve orders were recorded as free. A price of
+ * 0 is now always rejected here; a reviewer who means it can type it, and
+ * their edits do not come through this check.
  */
-function occursAsNumber(value: string, note: string): boolean {
+function occursAsPrice(value: number, note: string): boolean {
+  if (!Number.isFinite(value) || value === 0) return false;
+  return numbersIn(note).includes(value);
+}
+
+/** A postcode is a string of digits and is matched as written. */
+function occursAsDigitString(value: string, note: string): boolean {
   const v = digits(value);
   if (!v) return false;
-  const wanted = String(Number(v));
-  for (const token of note.match(/\d+/g) ?? []) {
-    if (token === v || String(Number(token)) === wanted) return true;
-  }
-  return false;
+  // Annotated: the empty fallback infers as never[] and swallows the compare.
+  const tokens: string[] = note.match(/\d+/g) ?? [];
+  return tokens.includes(v);
 }
 
 function occursAsText(value: string, note: string): boolean {
@@ -108,26 +124,23 @@ export function verifyAgainstSource(
   const out: Extraction = structuredClone(extraction);
   const bad: Discrepancy[] = [];
 
-  const dropNumber = (value: string | null, field: string): string | null => {
-    if (value === null) return null;
-    if (occursAsNumber(value, note)) return value;
-    bad.push({ field, value, reason: "not-in-source" });
-    return null;
-  };
-
   if (out.customer.phone !== null && !occursAsPhone(out.customer.phone, note)) {
     bad.push({ field: "customer.phone", value: out.customer.phone, reason: "not-in-source" });
     out.customer.phone = null;
   }
-  out.customer.postcode = dropNumber(out.customer.postcode, "customer.postcode");
 
-  if (out.totalPriceKm !== null && !occursAsNumber(String(out.totalPriceKm), note)) {
+  if (out.customer.postcode !== null && !occursAsDigitString(out.customer.postcode, note)) {
+    bad.push({ field: "customer.postcode", value: out.customer.postcode, reason: "not-in-source" });
+    out.customer.postcode = null;
+  }
+
+  if (out.totalPriceKm !== null && !occursAsPrice(out.totalPriceKm, note)) {
     bad.push({ field: "totalPriceKm", value: String(out.totalPriceKm), reason: "not-in-source" });
     out.totalPriceKm = null;
   }
 
   out.items = out.items.map((item, i) => {
-    if (item.unitPriceKm !== null && !occursAsNumber(String(item.unitPriceKm), note)) {
+    if (item.unitPriceKm !== null && !occursAsPrice(item.unitPriceKm, note)) {
       bad.push({ field: `items[${i}].unitPriceKm`, value: String(item.unitPriceKm), reason: "not-in-source" });
       return { ...item, unitPriceKm: null };
     }
