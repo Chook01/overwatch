@@ -62,6 +62,13 @@ const ICON = {
       <circle cx="8.4" cy="8.4" r="1.4" />
     </>
   ),
+  // A camera: this makes pictures, where Galerija only shows them.
+  objave: (
+    <>
+      <path d="M3.5 8.5h3l1.2-2.2a1.5 1.5 0 0 1 1.32-.8h5.96a1.5 1.5 0 0 1 1.32.8L17.5 8.5h3v10.5a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1z" />
+      <circle cx="12" cy="13.6" r="3.4" />
+    </>
+  ),
   // A cog, not the circle-with-rays that was here before — that is the sun
   // the theme toggle uses, and two controls should not wear the same mark.
   postavke: (
@@ -86,6 +93,7 @@ const LINKS = [
   { href: "/prepoznavanje", label: "Prepoznavanje", icon: ICON.prepoznavanje },
   { href: "/trgovina", label: "Web Shop", icon: ICON.trgovina },
   { href: "/artikli", label: "Artikli", icon: ICON.artikli },
+  { href: "/objave", label: "Objave", icon: ICON.objave },
   { href: "/statistika", label: "Statistika", icon: ICON.statistika },
   { href: "/postavke", label: "Postavke", icon: ICON.postavke },
 ];

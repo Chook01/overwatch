@@ -23,16 +23,19 @@ Mrkonjić Grad
 Podorugla bb
 065/293-296`;
 
-type Tab = "prepoznavanje" | "trgovina" | "artikli" | "veza";
+type Tab = "prepoznavanje" | "trgovina" | "artikli" | "objave" | "veza";
 
 export function SettingsTabs({
   settings, connection, pbUrl, account, defaultPrompt, defaultProductPrompt,
+  defaultImagePrompt, defaultCaptionPrompt,
 }: {
   settings: ClientSettings;
   /** Handed down rather than copied: lib/settings is server-only, and a second
       copy of a prompt here would drift from the one actually used. */
   defaultPrompt: string;
   defaultProductPrompt: string;
+  defaultImagePrompt: string;
+  defaultCaptionPrompt: string;
   connection: { ok: true; orders: number } | { ok: false; message: string };
   pbUrl: string;
   account: { name: string; username: string; selfOnly: boolean };
@@ -50,6 +53,7 @@ export function SettingsTabs({
           ["prepoznavanje", "Prepoznavanje iz opisa"],
           ["trgovina", "Web Shop"],
           ["artikli", "Artikli"],
+          ["objave", "Objave"],
           ["veza", "Veza i račun"],
         ] as const).map(([id, label]) => (
           <button
@@ -75,6 +79,13 @@ export function SettingsTabs({
       {tab === "trgovina" && <ShopTab settings={settings} />}
       {tab === "artikli" && (
         <ArticlesTab settings={settings} defaultPrompt={defaultProductPrompt} />
+      )}
+      {tab === "objave" && (
+        <PostsTab
+          settings={settings}
+          defaultImagePrompt={defaultImagePrompt}
+          defaultCaptionPrompt={defaultCaptionPrompt}
+        />
       )}
       {tab === "veza" && (
         <ConnectionTab connection={connection} pbUrl={pbUrl} account={account} />
@@ -556,6 +567,96 @@ function ArticlesTab({
         </p>
       )}
     </div>
+  );
+}
+
+function PostsTab({
+  settings, defaultImagePrompt, defaultCaptionPrompt,
+}: {
+  settings: ClientSettings;
+  defaultImagePrompt: string;
+  defaultCaptionPrompt: string;
+}) {
+  const [state, action, saving] = useActionState<SaveState, FormData>(saveSettings, {});
+  const [imagePrompt, setImagePrompt] = useState(settings.imagePrompt);
+  const [captionPrompt, setCaptionPrompt] = useState(settings.captionPrompt);
+
+  return (
+    <form action={action} className="flex flex-col gap-4">
+      <input type="hidden" name="section" value="objave" />
+
+      <section className={card}>
+        <h2 className={legend}>Izrada slike</h2>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field
+            label="Model za slike"
+            htmlFor="imageModel"
+            hint="Mora i primati i vraćati sliku. Većina slikovnih modela samo čita."
+          >
+            <input id="imageModel" name="imageModel" defaultValue={settings.imageModel}
+              placeholder="npr. google/gemini-3.1-flash-image" className={field} />
+          </Field>
+
+          <Field
+            label="Format objave"
+            htmlFor="postAspect"
+            hint="4:5 je najviša slika koju Instagram u objavi ne obrezuje."
+          >
+            <select id="postAspect" name="postAspect" defaultValue={settings.postAspect}
+              className={field}>
+              <option value="4:5">Portret 4:5</option>
+              <option value="1:1">Kvadrat 1:1</option>
+              <option value="9:16">Priča 9:16</option>
+            </select>
+          </Field>
+        </div>
+        <p className="mt-3 text-xs leading-relaxed text-stone-500 dark:text-stone-400">
+          Opis objave piše slikovni model s kartice Artikli, i to uvijek iz
+          izvorne fotografije — nikad iz izrađene, jer bi tada opisivao ono što
+          je model možda promijenio.
+        </p>
+      </section>
+
+      <section className={card}>
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <h2 className={`${legend} mb-0`}>Upute za sliku</h2>
+          <button type="button" onClick={() => setImagePrompt(defaultImagePrompt)}
+            className="text-xs text-brass-700 hover:underline dark:text-brass-300">
+            Vrati zadano
+          </button>
+        </div>
+        <textarea name="imagePrompt" rows={12} value={imagePrompt}
+          onChange={(e) => setImagePrompt(e.target.value)} spellCheck={false}
+          className={`${field} resize-y leading-relaxed`} />
+        <p className="mt-2 text-xs leading-relaxed text-stone-500 dark:text-stone-400">
+          Upute traže da se mijenja samo fotografija, a ne predmet. To je molba,
+          a ne jamstvo: model ponovno crta ono što vidi i može promijeniti
+          gravuru. Zato su obje slike jedna uz drugu prije nego išta preuzmete.
+        </p>
+      </section>
+
+      <section className={card}>
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <h2 className={`${legend} mb-0`}>Upute za opis</h2>
+          <button type="button" onClick={() => setCaptionPrompt(defaultCaptionPrompt)}
+            className="text-xs text-brass-700 hover:underline dark:text-brass-300">
+            Vrati zadano
+          </button>
+        </div>
+        <textarea name="captionPrompt" rows={12} value={captionPrompt}
+          onChange={(e) => setCaptionPrompt(e.target.value)} spellCheck={false}
+          className={`${field} resize-y leading-relaxed`} />
+      </section>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="submit" disabled={saving}
+          className="rounded-md bg-brass-600 px-4 py-2 text-sm font-medium text-white hover:bg-brass-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-600 focus-visible:ring-offset-2 disabled:opacity-60 dark:bg-brass-400 dark:text-stone-900 dark:hover:bg-brass-300 dark:focus-visible:ring-offset-stone-950">
+          {saving ? "Spremanje…" : "Spremi postavke"}
+        </button>
+        {state.ok && <span className="text-sm text-emerald-700 dark:text-emerald-400">{state.ok}</span>}
+        {state.error && <span className="text-sm text-red-700 dark:text-red-400">{state.error}</span>}
+      </div>
+    </form>
   );
 }
 

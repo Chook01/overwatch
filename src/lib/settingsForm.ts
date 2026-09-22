@@ -36,6 +36,12 @@ export const SECTIONS = {
     productPrompt: z.string().trim().min(1, "Upute ne smiju biti prazne."),
     productStatus: z.enum(["draft", "publish"]),
   }),
+  objave: z.object({
+    imageModel: z.string().trim(),
+    imagePrompt: z.string().trim().min(1, "Upute ne smiju biti prazne."),
+    captionPrompt: z.string().trim().min(1, "Upute ne smiju biti prazne."),
+    postAspect: z.enum(["1:1", "4:5", "9:16"]),
+  }),
 } as const;
 
 export type SectionName = keyof typeof SECTIONS;
@@ -45,6 +51,8 @@ const SECRETS: Record<SectionName, (keyof Settings)[]> = {
   prepoznavanje: ["apiKey"],
   trgovina: ["wooKey", "wooSecret"],
   artikli: ["wpAppPassword"],
+  // Nothing of its own: posts run on the gateway key from the extraction tab.
+  objave: [],
 };
 
 /** Tickboxes, which a browser omits from the form entirely when they are off. */

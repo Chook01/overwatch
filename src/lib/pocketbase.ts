@@ -1,3 +1,4 @@
+import type { RawImage } from "./rawImages";
 import type { Order, OrderItem, OrderLocation, OrderStatus, PbList, PbUser } from "./types";
 
 export const PB_URL = (
@@ -301,4 +302,43 @@ export async function deleteOrder(id: string, token?: string): Promise<void> {
     method: "DELETE",
     headers: token ? { Authorization: token } : {},
   });
+}
+
+/**
+ * Every photograph on the raw_images shelf.
+ *
+ * Read whole rather than asking for one at random: PocketBase has no random
+ * sort, and the shelf is small enough that the entire list costs less than
+ * the round trips a server-side shuffle would need.
+ */
+export async function listRawImages(token?: string): Promise<RawImage[]> {
+  const all: RawImage[] = [];
+
+  for (let page = 1; ; page++) {
+    const list = await pb<PbList<Record<string, unknown>>>(
+      `/collections/raw_images/records?perPage=200&page=${page}&sort=-created`,
+      { token },
+    );
+
+    for (const raw of list.items) {
+      // A row whose file field is empty was started and never finished; it
+      // would otherwise be picked and then fail at the fetch.
+      const image = String(raw.image ?? "");
+      if (!image) continue;
+      all.push({
+        id: String(raw.id ?? ""),
+        collectionId: String(raw.collectionId ?? ""),
+        image,
+        created: String(raw.created ?? ""),
+      });
+    }
+    if (page >= list.totalPages || list.items.length === 0) break;
+  }
+
+  return all;
+}
+
+export function rawImageUrl(image: RawImage, thumb?: string): string {
+  const q = thumb ? `?thumb=${thumb}` : "";
+  return `${PB_URL}/api/files/${image.collectionId}/${image.id}/${image.image}${q}`;
 }
