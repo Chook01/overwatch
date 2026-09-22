@@ -482,10 +482,14 @@ function ArticlesTab({
             <Field
               label="Slikovni model"
               htmlFor="visionModel"
-              hint="Mora primati slike. Model za opise naloga ovdje najčešće ne radi."
+              hint={
+                settings.model
+                  ? `Mora primati slike. Mnogi tekstualni modeli ih primaju — vaš „${settings.model}” vjerojatno može, pa ga slobodno upišite i ovdje.`
+                  : "Mora primati slike. Mnogi tekstualni modeli ih primaju."
+              }
             >
               <input id="visionModel" name="visionModel" defaultValue={settings.visionModel}
-                placeholder="npr. google/gemini-3.1-flash" className={field} />
+                placeholder={settings.model || "npr. google/gemini-3.8-flash"} className={field} />
             </Field>
 
             <Field
