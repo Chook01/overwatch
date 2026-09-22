@@ -1,0 +1,45 @@
+import { auth } from "@/auth";
+import { listOrders, PB_URL, PbError } from "@/lib/pocketbase";
+import { DEFAULT_PROMPT, readClientSettings } from "@/lib/settings";
+import { SettingsTabs } from "./SettingsTabs";
+
+export default async function PostavkePage() {
+  const session = await auth();
+  const settings = await readClientSettings();
+
+  // A live count doubles as a connection check: if this throws, the page says
+  // so rather than the next feature failing somewhere less obvious.
+  let connection: { ok: true; orders: number } | { ok: false; message: string };
+  try {
+    const page = await listOrders({ status: "", perPage: 1 }, session?.user?.pbToken);
+    connection = { ok: true, orders: page.totalItems };
+  } catch (error) {
+    connection = {
+      ok: false,
+      message: error instanceof PbError ? error.message : "Nije dostupan.",
+    };
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div>
+        <h1 className="text-xl font-semibold">Postavke</h1>
+        <p className="mt-0.5 text-sm text-stone-500 dark:text-stone-400">
+          Podešavanja ove instalacije. Ne dijele se s mobilnom aplikacijom.
+        </p>
+      </div>
+
+      <SettingsTabs
+        settings={settings}
+        defaultPrompt={DEFAULT_PROMPT}
+        connection={connection}
+        pbUrl={PB_URL}
+        account={{
+          name: session?.user?.name ?? "—",
+          username: session?.user?.username ?? "—",
+          selfOnly: Boolean(session?.user?.selfOnly),
+        }}
+      />
+    </div>
+  );
+}

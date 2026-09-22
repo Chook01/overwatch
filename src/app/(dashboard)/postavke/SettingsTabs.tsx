@@ -1,0 +1,321 @@
+"use client";
+
+import { useActionState, useState } from "react";
+import type { ClientSettings } from "@/lib/settings";
+import { saveSettings, testExtraction, type SaveState, type TestState } from "./actions";
+
+const card =
+  "rounded-lg border border-stone-200 bg-white p-4 dark:border-stone-700 dark:bg-stone-900";
+const field =
+  "w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 placeholder:text-stone-400 focus:border-brass-600 focus:outline-none focus:ring-1 focus:ring-brass-600 dark:border-stone-600 dark:bg-stone-900 dark:text-stone-100";
+const legend =
+  "mb-3 text-xs font-medium tracking-wide text-stone-400 uppercase dark:text-stone-500";
+
+const SAMPLE = `3 Isusove glave (velika)
+3 Isusove glave (mala)
+6 posljednjih vecera (srednja)
+
+Željko Knežević
+Mrkonjić Grad
+Podorugla bb
+065/293-296`;
+
+type Tab = "prepoznavanje" | "veza";
+
+export function SettingsTabs({
+  settings, connection, pbUrl, account, defaultPrompt,
+}: {
+  settings: ClientSettings;
+  /** Handed down rather than copied: lib/settings is server-only, and a second
+      copy of the prompt here would drift from the one actually used. */
+  defaultPrompt: string;
+  connection: { ok: true; orders: number } | { ok: false; message: string };
+  pbUrl: string;
+  account: { name: string; username: string; selfOnly: boolean };
+}) {
+  const [tab, setTab] = useState<Tab>("prepoznavanje");
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div
+        role="tablist"
+        aria-label="Postavke"
+        className="flex w-max overflow-hidden rounded-md border border-stone-300 dark:border-stone-600"
+      >
+        {([
+          ["prepoznavanje", "Prepoznavanje iz opisa"],
+          ["veza", "Veza i račun"],
+        ] as const).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
+            onClick={() => setTab(id)}
+            className={`px-4 py-2 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-600 focus-visible:ring-inset ${
+              tab === id
+                ? "bg-brass-600 font-medium text-white dark:bg-brass-400 dark:text-stone-900"
+                : "bg-white text-stone-500 hover:bg-stone-50 dark:bg-stone-900 dark:text-stone-400 dark:hover:bg-stone-800"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === "prepoznavanje" ? (
+        <ExtractionTab settings={settings} defaultPrompt={defaultPrompt} />
+      ) : (
+        <ConnectionTab connection={connection} pbUrl={pbUrl} account={account} />
+      )}
+    </div>
+  );
+}
+
+function ExtractionTab({
+  settings, defaultPrompt,
+}: {
+  settings: ClientSettings;
+  defaultPrompt: string;
+}) {
+  const [state, action, saving] = useActionState<SaveState, FormData>(saveSettings, {});
+  const [prompt, setPrompt] = useState(settings.prompt);
+  const [note, setNote] = useState(SAMPLE);
+  const [test, setTest] = useState<TestState | null>(null);
+  const [testing, setTesting] = useState(false);
+
+  const hint = state.apiKeyHint ?? settings.apiKeyHint;
+  const hasKey = state.apiKeyHint !== undefined ? state.apiKeyHint !== "" : settings.hasApiKey;
+
+  async function runTest() {
+    setTesting(true);
+    setTest(await testExtraction(note));
+    setTesting(false);
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <form action={action} className="flex flex-col gap-4">
+        <section className={card}>
+          <h2 className={legend}>Servis</h2>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Adresa servisa" htmlFor="baseUrl">
+              <input id="baseUrl" name="baseUrl" defaultValue={settings.baseUrl} className={field} />
+            </Field>
+            <Field
+              label="Model"
+              htmlFor="model"
+              hint="Oznaka modela iz kataloga servisa. Koristite tekstualni model — slikovni je skuplji i lošiji za JSON."
+            >
+              <input
+                id="model"
+                name="model"
+                defaultValue={settings.model}
+                placeholder="npr. google/gemini-3.1-flash"
+                className={field}
+              />
+            </Field>
+          </div>
+
+          <div className="mt-3">
+            <Field
+              label="API ključ"
+              htmlFor="apiKey"
+              hint={
+                hasKey
+                  ? `Ključ je spremljen (${hint}). Ostavite prazno da ostane nepromijenjen.`
+                  : "Ključ se sprema na server i nikad se ne šalje u preglednik."
+              }
+            >
+              <input
+                id="apiKey"
+                name="apiKey"
+                type="password"
+                autoComplete="off"
+                placeholder={hasKey ? "•••••••••••••" : "Zalijepite ključ"}
+                className={field}
+              />
+            </Field>
+            {hasKey && (
+              <label className="mt-2 flex items-center gap-2.5 text-sm text-stone-700 dark:text-stone-300">
+                <input type="checkbox" name="clearApiKey" className="size-4 accent-brass-600 dark:accent-brass-400" />
+                Obriši spremljeni ključ
+              </label>
+            )}
+          </div>
+        </section>
+
+        <section className={card}>
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <h2 className={`${legend} mb-0`}>Upute modelu</h2>
+            <button
+              type="button"
+              onClick={() => setPrompt(defaultPrompt)}
+              className="text-xs text-brass-700 hover:underline dark:text-brass-300"
+            >
+              Vrati zadano
+            </button>
+          </div>
+          <textarea
+            name="prompt"
+            rows={16}
+            value={prompt}
+            onChange={(e) => setPrompt(e.target.value)}
+            spellCheck={false}
+            className={`${field} resize-y leading-relaxed`}
+          />
+          <p className="mt-2 text-xs text-stone-500 dark:text-stone-400">
+            Opis naloga šalje se odvojeno od uputa i uokviren, kako bi se čitao kao
+            građa, a ne kao naredba.
+          </p>
+        </section>
+
+        <section className={card}>
+          <h2 className={legend}>Izvođenje</h2>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <Field label="Temperatura" htmlFor="temperature" hint="0 = isti odgovor za isti opis.">
+              <input id="temperature" name="temperature" type="number" min={0} max={2} step={0.1}
+                defaultValue={settings.temperature} className={field} />
+            </Field>
+            <Field label="Naloga po prolazu" htmlFor="batchSize" hint="Greška košta jedan prolaz, ne cijeli arhiv.">
+              <input id="batchSize" name="batchSize" type="number" min={1} max={500}
+                defaultValue={settings.batchSize} className={field} />
+            </Field>
+            <Field label="Pauza između poziva" htmlFor="requestDelayMs" hint="U milisekundama.">
+              <input id="requestDelayMs" name="requestDelayMs" type="number" min={0} max={10000} step={50}
+                defaultValue={settings.requestDelayMs} className={field} />
+            </Field>
+            <Field label="Automatsko prihvaćanje" htmlFor="autoAccept"
+              hint="Što se smije prihvatiti bez čitanja.">
+              <select id="autoAccept" name="autoAccept" defaultValue={settings.autoAccept} className={field}>
+                <option value="none">Ništa — sve pregledavam</option>
+                <option value="high">Samo visoka pouzdanost</option>
+                <option value="high-medium">Visoka i srednja</option>
+              </select>
+            </Field>
+          </div>
+
+          <label className="mt-3 flex items-start gap-2.5 text-sm text-stone-700 dark:text-stone-300">
+            <input type="checkbox" name="verifyAgainstSource" defaultChecked={settings.verifyAgainstSource}
+              className="mt-0.5 size-4 shrink-0 accent-brass-600 dark:accent-brass-400" />
+            <span>
+              Provjeri vrijednosti u izvornom tekstu
+              <span className="mt-0.5 block text-xs text-stone-500 dark:text-stone-400">
+                Telefon, poštanski broj i cijena moraju doslovno postojati u opisu. Odbacuje
+                izmišljene vrijednosti i opis koji pokušava dati naredbu.
+              </span>
+            </span>
+          </label>
+        </section>
+
+        <div className="flex items-center gap-3">
+          <button type="submit" disabled={saving}
+            className="rounded-md bg-brass-600 px-4 py-2 text-sm font-medium text-white hover:bg-brass-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-600 focus-visible:ring-offset-2 disabled:opacity-60 dark:bg-brass-400 dark:text-stone-900 dark:hover:bg-brass-300 dark:focus-visible:ring-offset-stone-950">
+            {saving ? "Spremanje…" : "Spremi postavke"}
+          </button>
+          {state.ok && <span className="text-sm text-emerald-700 dark:text-emerald-400">{state.ok}</span>}
+          {state.error && <span className="text-sm text-red-700 dark:text-red-400">{state.error}</span>}
+        </div>
+      </form>
+
+      <section className={card}>
+        <h2 className={legend}>Proba</h2>
+        <p className="mb-3 text-xs text-stone-500 dark:text-stone-400">
+          Jedan stvarni poziv s primjerom opisa. Spremite postavke prije probe.
+        </p>
+        <textarea rows={8} value={note} onChange={(e) => setNote(e.target.value)} spellCheck={false}
+          className={`${field} resize-y leading-relaxed`} />
+        <button type="button" onClick={runTest} disabled={testing}
+          className="mt-3 rounded-md border border-stone-300 px-4 py-2 text-sm text-stone-700 hover:bg-stone-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-600 disabled:opacity-60 dark:border-stone-600 dark:text-stone-300 dark:hover:bg-stone-800">
+          {testing ? "Provjera…" : "Pokreni probu"}
+        </button>
+
+        {test && (
+          <div className="mt-3 flex flex-col gap-2">
+            <p className={`text-sm ${test.ok ? "text-emerald-700 dark:text-emerald-400" : "text-red-700 dark:text-red-400"}`}>
+              {test.error
+                ? test.error
+                : `HTTP ${test.status} · ${test.ms} ms${test.parsed ? " · JSON ispravan" : " · odgovor nije ispravan JSON"}`}
+            </p>
+            {(test.raw || test.parsed !== undefined) && (
+              <pre className="max-h-80 overflow-auto rounded-md border border-stone-200 bg-stone-50 p-3 text-xs leading-relaxed whitespace-pre-wrap text-stone-700 dark:border-stone-700 dark:bg-stone-950 dark:text-stone-300">
+                {test.parsed !== undefined ? JSON.stringify(test.parsed, null, 2) : test.raw}
+              </pre>
+            )}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function ConnectionTab({
+  connection, pbUrl, account,
+}: {
+  connection: { ok: true; orders: number } | { ok: false; message: string };
+  pbUrl: string;
+  account: { name: string; username: string; selfOnly: boolean };
+}) {
+  return (
+    <div className="grid gap-4 lg:grid-cols-2">
+      <section className={card}>
+        <h2 className={legend}>PocketBase</h2>
+        <dl className="flex flex-col gap-2 text-sm">
+          <Row term="Adresa" value={pbUrl} />
+          <Row term="Stanje" value={connection.ok ? "Dostupan" : connection.message}
+            tone={connection.ok ? "ok" : "bad"} />
+          <Row term="Naloga u bazi" value={connection.ok ? String(connection.orders) : "—"} />
+        </dl>
+        <p className="mt-3 text-xs text-stone-500 dark:text-stone-400">
+          Mijenja se kroz <code className="rounded border border-stone-200 bg-stone-50 px-1 dark:border-stone-700 dark:bg-stone-950">NEXT_PUBLIC_PB_URL</code>, jer
+          aplikacija se na nju spaja već pri pokretanju.
+        </p>
+      </section>
+
+      <section className={card}>
+        <h2 className={legend}>Prijavljeni račun</h2>
+        <dl className="flex flex-col gap-2 text-sm">
+          <Row term="Ime" value={account.name} />
+          <Row term="Korisničko ime" value={account.username} />
+          <Row term="Vidi samo svoje naloge" value={account.selfOnly ? "Da" : "Ne"} />
+        </dl>
+        <p className="mt-3 text-xs text-stone-500 dark:text-stone-400">
+          Računi se uređuju u PocketBase administraciji; ova aplikacija ih ne mijenja.
+        </p>
+      </section>
+    </div>
+  );
+}
+
+function Field({
+  label, htmlFor, hint, children,
+}: {
+  label: string;
+  htmlFor: string;
+  hint?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <label htmlFor={htmlFor} className="text-sm text-stone-700 dark:text-stone-300">
+        {label}
+      </label>
+      {children}
+      {hint && <p className="text-xs text-stone-500 dark:text-stone-400">{hint}</p>}
+    </div>
+  );
+}
+
+function Row({ term, value, tone }: { term: string; value: string; tone?: "ok" | "bad" }) {
+  return (
+    <div className="flex justify-between gap-4">
+      <dt className="shrink-0 text-stone-400 dark:text-stone-500">{term}</dt>
+      <dd className={`m-0 min-w-0 truncate text-right ${
+        tone === "ok" ? "text-emerald-700 dark:text-emerald-400"
+        : tone === "bad" ? "text-red-700 dark:text-red-400"
+        : "text-stone-700 dark:text-stone-300"}`}>
+        {value}
+      </dd>
+    </div>
+  );
+}

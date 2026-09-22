@@ -42,6 +42,12 @@ const ICON = {
   ),
   // A nib: the tool writes script, and a pen reads as that at 16px where a
   // laser or a letterform would not.
+  postavke: (
+    <>
+      <circle cx="12" cy="12" r="3" />
+      <path d="M12 3.5v2.2M12 18.3v2.2M20.5 12h-2.2M5.7 12H3.5M18 6l-1.6 1.6M7.6 16.4 6 18M18 18l-1.6-1.6M7.6 7.6 6 6" />
+    </>
+  ),
   kerf: (
     <>
       <path d="M8 20c-2.5-1-3.5-3-3.5-5C4.5 10 9 4.5 14 4c2.5-.25 4.5 1 5.5 2.5" />
@@ -56,6 +62,7 @@ const LINKS = [
   { href: "/galerija", label: "Galerija", icon: ICON.galerija },
   { href: "/kerf", label: "Kerf", icon: ICON.kerf },
   { href: "/statistika", label: "Statistika", icon: ICON.statistika },
+  { href: "/postavke", label: "Postavke", icon: ICON.postavke },
 ];
 
 function isActive(pathname: string, href: string) {

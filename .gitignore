@@ -9,3 +9,6 @@ npm-debug.log*
 .env*.local
 next-env.d.ts
 *.tsbuildinfo
+
+# Runtime settings; holds an API key.
+/data/
