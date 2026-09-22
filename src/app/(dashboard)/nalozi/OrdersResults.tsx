@@ -121,7 +121,7 @@ function Table({ orders }: { orders: Order[] }) {
       <table className="w-full border-collapse text-sm">
         <thead>
           <tr className="border-b border-stone-200 dark:border-stone-700">
-            {["Klijent", "Status", "Lokacija", "Cijena", "Pošiljka", "Ažurirano"].map((h, i) => (
+            {["Klijent", "Status", "Lokacija", "Cijena", "Pošiljka", "Kreirano"].map((h, i) => (
               <th
                 key={h}
                 className={`px-4 py-2.5 text-xs font-medium tracking-wide whitespace-nowrap text-stone-400 uppercase dark:text-stone-500 ${
@@ -170,7 +170,7 @@ function Table({ orders }: { orders: Order[] }) {
                 {order.trackingNumber || "—"}
               </td>
               <td className="px-4 py-3 text-right align-middle tabular-nums whitespace-nowrap text-stone-500 dark:text-stone-400">
-                {timeAgo(order.updated)}
+                {timeAgo(order.created)}
               </td>
             </tr>
           ))}
@@ -230,7 +230,7 @@ function Board({ orders, status }: { orders: Order[]; status: string }) {
                   <span className="mt-2.5 flex items-center gap-2 text-xs text-stone-400 dark:text-stone-500">
                     <span className="truncate">{LOCATION_LABEL[order.location]}</span>
                     <span className="ml-auto whitespace-nowrap tabular-nums">
-                      {timeAgo(order.updated)}
+                      {timeAgo(order.created)}
                     </span>
                   </span>
                 </Link>

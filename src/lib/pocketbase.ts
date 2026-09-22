@@ -216,7 +216,10 @@ export async function listOrders(
   token?: string,
 ): Promise<OrderPage> {
   const params = new URLSearchParams({
-    sort: "-updated",
+    // By creation, not by last touch. The list shows how long an order has
+    // been waiting, and sorting by `updated` puts a year-old order at the top
+    // because someone corrected a phone number on it this morning.
+    sort: "-created",
     page: String(query.page ?? 1),
     perPage: String(query.perPage ?? 50),
     expand: "createdBy",
