@@ -40,12 +40,21 @@ const ICON = {
       <path d="M4.5 16.5 9 12.5l3.5 3 2.5-2 4.5 3.5" />
     </>
   ),
+  // A nib: the tool writes script, and a pen reads as that at 16px where a
+  // laser or a letterform would not.
+  kerf: (
+    <>
+      <path d="M8 20c-2.5-1-3.5-3-3.5-5C4.5 10 9 4.5 14 4c2.5-.25 4.5 1 5.5 2.5" />
+      <path d="M8 20c4-1.5 8.5-5 10.5-9.5" />
+    </>
+  ),
 };
 
 const LINKS = [
   { href: "/nalozi", label: "Nalozi", icon: ICON.nalozi },
   { href: "/nalozi/novi", label: "Novi nalog", icon: ICON.novi },
   { href: "/galerija", label: "Galerija", icon: ICON.galerija },
+  { href: "/kerf", label: "Kerf", icon: ICON.kerf },
   { href: "/statistika", label: "Statistika", icon: ICON.statistika },
 ];
 

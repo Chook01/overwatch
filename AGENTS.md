@@ -12,6 +12,11 @@ PocketBase instance. No database of its own.
 - **Design language** follows the CRSO cave registry: Geist, Tailwind `stone`
   neutrals, borders rather than shadows, `rounded-md`, `text-xs uppercase
   tracking-wide` labels, `tabular-nums` on figures.
+- **One typeface, Geist** — with a single deliberate exception: the script
+  faces on `/kerf` (Pacifico, Cookie, Satisfy, Norican, Style Script). There
+  they are the material the tool cuts, not interface furniture. They are loaded
+  with `display: "block"`, because the canvas measures whatever is loaded at the
+  time and a fallback face would be laid out and welded as if it were real.
 - **No monospace anywhere** — not for ids, tracking numbers, dates or counts.
   Where a figure needs to line up, `tabular-nums` does the job; where a code
   needs to read as a code, `tracking-wide` does. There is no `--font-mono`
@@ -95,3 +100,22 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+## Kerf
+
+`/kerf` turns script text into one welded, cut-ready SVG. `lib/kerf/geometry.ts`
+is pure raster geometry (distance transform, component labelling, contour
+tracing, RDP); `lib/kerf/build.ts` is the pipeline and needs a browser, because
+it measures and rasterises through canvas.
+
+It works in pixels and comes back out as vectors on purpose: welding letters
+together is a boolean-union problem on Bézier outlines, and tractable on a
+raster. Consequences worth knowing before changing it:
+
+- Millimetres are the unit of record. `sizeMm` drives a working resolution of
+  ~8 px/mm, capped at 6 MP, and the export is 1:1 in mm so it can go straight
+  to a cutter.
+- Word spaces are never closed up — "two words" legitimately yields two pieces.
+  A baseline bar is the way to join them.
+- next/font hashes family names, so the resolved `style.fontFamily` is passed
+  from the page into the client component and on to `ctx.font`.
