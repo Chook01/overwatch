@@ -9,9 +9,13 @@ PocketBase instance. No database of its own.
   `tvrtka` not `firma`, `nehrđajući` not `nerđajući`. Counts go through
   `plural()` in `lib/date.ts`; Croatian needs three forms (1 dan / 2 dana /
   5 dana), and picking the wrong one reads as broken.
-- **Design language** follows the CRSO cave registry: Geist + Geist Mono,
-  Tailwind `stone` neutrals, borders rather than shadows, `rounded-md`,
-  `text-xs uppercase tracking-wide` labels, `tabular-nums` on figures.
+- **Design language** follows the CRSO cave registry: Geist, Tailwind `stone`
+  neutrals, borders rather than shadows, `rounded-md`, `text-xs uppercase
+  tracking-wide` labels, `tabular-nums` on figures.
+- **No monospace anywhere** — not for ids, tracking numbers, dates or counts.
+  Where a figure needs to line up, `tabular-nums` does the job; where a code
+  needs to read as a code, `tracking-wide` does. There is no `--font-mono`
+  token and no `font-mono` class in this project; keep it that way.
 - **One accent — brass** (`--color-brass-*` in `globals.css`), taken from the
   logo. Brass marks what you can *do*. Status colour is semantic and separate:
   it marks what something *is*. Never use brass for status.

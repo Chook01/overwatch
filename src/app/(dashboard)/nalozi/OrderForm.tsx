@@ -57,7 +57,7 @@ export function OrderForm({
           <p className="mt-0.5 text-sm text-stone-500 dark:text-stone-400">
             {order ? (
               <>
-                <span className="font-mono text-xs">{order.id}</span>
+                <span className="text-xs tracking-wide">{order.id}</span>
                 {" · "}
                 {formatDateTime(order.created)}
               </>
@@ -178,7 +178,7 @@ export function OrderForm({
                 value={tracking}
                 onChange={(e) => setTracking(e.target.value)}
                 placeholder="BH…"
-                className={`${field} font-mono`}
+                className={`${field} tracking-wide tabular-nums`}
               />
               <button
                 type="button"
@@ -220,7 +220,7 @@ export function OrderForm({
                       <tr key={i} className="border-b border-stone-200 last:border-0 dark:border-stone-700">
                         <td className="px-2 py-2">{event.location}</td>
                         <td className="px-2 py-2 text-stone-500 dark:text-stone-400">{event.statusName}</td>
-                        <td className="px-2 py-2 text-right font-mono text-xs whitespace-nowrap text-stone-500 dark:text-stone-400">
+                        <td className="px-2 py-2 text-right text-xs whitespace-nowrap tabular-nums text-stone-500 dark:text-stone-400">
                           {formatDateTime(event.statusTime)}
                         </td>
                       </tr>
@@ -278,7 +278,7 @@ function Row({ term, value }: { term: string; value: string }) {
   return (
     <div className="flex justify-between gap-3">
       <dt className="text-stone-400 dark:text-stone-500">{term}</dt>
-      <dd className="m-0 font-mono text-xs text-stone-600 dark:text-stone-400">{value}</dd>
+      <dd className="m-0 text-xs tabular-nums text-stone-600 dark:text-stone-400">{value}</dd>
     </div>
   );
 }

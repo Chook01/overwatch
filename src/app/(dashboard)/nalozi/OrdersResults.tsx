@@ -147,7 +147,7 @@ function Table({ orders }: { orders: Order[] }) {
               <td className="px-4 py-3 align-middle whitespace-nowrap text-stone-500 dark:text-stone-400">
                 {LOCATION_LABEL[order.location]}
               </td>
-              <td className="px-4 py-3 align-middle font-mono text-xs whitespace-nowrap text-stone-500 dark:text-stone-400">
+              <td className="px-4 py-3 align-middle text-xs tracking-wide whitespace-nowrap tabular-nums text-stone-500 dark:text-stone-400">
                 {order.trackingNumber || "—"}
               </td>
               <td className="px-4 py-3 text-right align-middle tabular-nums whitespace-nowrap text-stone-500 dark:text-stone-400">
@@ -170,7 +170,7 @@ function Board({ orders }: { orders: Order[] }) {
           <section key={status} className="flex min-w-0 flex-col gap-2.5">
             <header className={`flex items-center gap-2 border-b-2 pb-2 ${STATUS_BORDER[status]}`}>
               <h2 className="text-sm font-semibold">{STATUS_LABEL[status]}</h2>
-              <span className="ml-auto rounded-full border border-stone-200 bg-stone-100 px-2 py-0.5 font-mono text-xs text-stone-500 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-400">
+              <span className="ml-auto rounded-full border border-stone-200 bg-stone-100 px-2 py-0.5 text-xs tabular-nums text-stone-500 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-400">
                 {column.length}
               </span>
             </header>

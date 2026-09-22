@@ -20,7 +20,6 @@
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
 
   /* Brass, read off the Graver Elite mark: #c38f53 is the logo itself, which
      sits at 400. It is too light to carry text on white, so light mode leans on
