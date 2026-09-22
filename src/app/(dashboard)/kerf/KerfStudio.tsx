@@ -39,7 +39,9 @@ export function KerfStudio({ fonts }: { fonts: FontChoice[] }) {
   const [baseBar, setBaseBar] = useState(false);
   const [barMm, setBarMm] = useState(3);
   const [smooth, setSmooth] = useState(true);
-  const [view, setView] = useState<"material" | "lines">("material");
+  // Cut lines first: this is a tool for producing a cut file, and that view is
+  // what the file actually is. Material is the "what will it look like" check.
+  const [view, setView] = useState<"material" | "lines">("lines");
 
   // The last finished build, kept with the settings that produced it. Holding
   // both means "is a rebuild pending" is derived by comparing them, rather than
@@ -326,7 +328,14 @@ function Stage({
 
   return (
     <div className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-stone-200 bg-white dark:border-stone-700 dark:bg-stone-900">
-      <div className="grid min-h-[320px] flex-1 place-items-center bg-stone-100 p-6 dark:bg-stone-950">
+      {/* Cut lines are drawn black, so they get a white ground in both themes —
+          the same black-on-white the exported SVG is, and what a cutter's own
+          software shows. On the dark stage a black stroke would disappear. */}
+      <div
+        className={`grid min-h-[320px] flex-1 place-items-center p-6 ${
+          view === "lines" ? "bg-white" : "bg-stone-100 dark:bg-stone-950"
+        }`}
+      >
         {result ? (
           <svg
             viewBox={`${-pad} ${-pad} ${result.widthMm + pad * 2} ${result.heightMm + pad * 2}`}
@@ -336,35 +345,32 @@ function Stage({
             aria-label="Pregled izrezanog komada"
           >
             {view === "material" ? (
-              <>
-                <defs>
-                  <linearGradient id="kerf-ply" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0" stopColor="#e9c692" />
-                    <stop offset="1" stopColor="#c2924f" />
-                  </linearGradient>
-                </defs>
-                <path
-                  d={result.d}
-                  fill="url(#kerf-ply)"
-                  fillRule="evenodd"
-                  stroke="#5b3c18"
-                  strokeWidth={Math.max(0.15, result.widthMm * 0.0016)}
-                  strokeLinejoin="round"
-                />
-              </>
+              <path
+                d={result.d}
+                fill="#a9713a"
+                fillRule="evenodd"
+                stroke="#5b3c18"
+                strokeWidth={Math.max(0.15, result.widthMm * 0.0016)}
+                strokeLinejoin="round"
+              />
             ) : (
               <path
                 d={result.d}
                 fill="none"
-                stroke="currentColor"
-                className="text-brass-600 dark:text-brass-300"
+                stroke="#000000"
                 strokeWidth={Math.max(0.12, result.widthMm * 0.0022)}
                 strokeLinejoin="round"
               />
             )}
           </svg>
         ) : (
-          <p className="max-w-[30ch] text-center text-sm text-stone-500 dark:text-stone-400">
+          <p
+            className={`max-w-[30ch] text-center text-sm ${
+              // The cut-lines ground stays white in dark mode, so the muted
+              // dark-mode grey would sit on the wrong surface.
+              view === "lines" ? "text-stone-500" : "text-stone-500 dark:text-stone-400"
+            }`}
+          >
             {busy ? "Slaganje…" : "Upišite riječ da je vidite složenu na podlozi."}
           </p>
         )}
