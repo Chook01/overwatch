@@ -42,6 +42,12 @@ const ICON = {
   ),
   // A nib: the tool writes script, and a pen reads as that at 16px where a
   // laser or a letterform would not.
+  prepoznavanje: (
+    <>
+      <path d="M4 7V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V7M20 17v1.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V17" />
+      <path d="M8 10h8M8 14h5" />
+    </>
+  ),
   postavke: (
     <>
       <circle cx="12" cy="12" r="3" />
@@ -61,6 +67,7 @@ const LINKS = [
   { href: "/nalozi/novi", label: "Novi nalog", icon: ICON.novi },
   { href: "/galerija", label: "Galerija", icon: ICON.galerija },
   { href: "/kerf", label: "Kerf", icon: ICON.kerf },
+  { href: "/prepoznavanje", label: "Prepoznavanje", icon: ICON.prepoznavanje },
   { href: "/statistika", label: "Statistika", icon: ICON.statistika },
   { href: "/postavke", label: "Postavke", icon: ICON.postavke },
 ];
