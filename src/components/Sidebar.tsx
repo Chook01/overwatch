@@ -33,11 +33,19 @@ const ICON = {
       <path d="M8 19.5v-4M12 19.5v-8M16 19.5v-12" />
     </>
   ),
+  galerija: (
+    <>
+      <rect x="4" y="5" width="16" height="14" rx="2" />
+      <circle cx="9" cy="10" r="1.3" />
+      <path d="M4.5 16.5 9 12.5l3.5 3 2.5-2 4.5 3.5" />
+    </>
+  ),
 };
 
 const LINKS = [
   { href: "/nalozi", label: "Nalozi", icon: ICON.nalozi },
   { href: "/nalozi/novi", label: "Novi nalog", icon: ICON.novi },
+  { href: "/galerija", label: "Galerija", icon: ICON.galerija },
   { href: "/statistika", label: "Statistika", icon: ICON.statistika },
 ];
 

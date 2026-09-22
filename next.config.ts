@@ -30,12 +30,24 @@ const allowedDevOrigins = (
   .map((origin) => origin.trim())
   .filter(Boolean);
 
+/** Loopback and RFC1918 ranges — the addresses Next guards against. */
+const isLocalPocketBase = /^(localhost|127\.|0\.0\.0\.0|\[?::1\]?|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(
+  pocketbase.hostname,
+);
+
 const nextConfig: NextConfig = {
   allowedDevOrigins,
   // Turbopack walks up looking for a lockfile and finds one above this folder,
   // then warns that it guessed the project root. Say it outright.
   turbopack: { root: __dirname },
   images: {
+    // Next 16 refuses to optimise images fetched from a local IP, because the
+    // optimiser is a server-side fetcher and that is an SSRF foothold. Here it
+    // is the only way to reach PocketBase in development, and `remotePatterns`
+    // below already pins the optimiser to one host, one port and one path
+    // prefix — it cannot be pointed at anything else. Switched on only when
+    // the API really is local, so a deployed build never carries it.
+    dangerouslyAllowLocalIP: isLocalPocketBase,
     remotePatterns: [
       {
         protocol: pocketbase.protocol.replace(":", "") as "http" | "https",

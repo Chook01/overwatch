@@ -62,6 +62,23 @@ work. Two consequences baked into the design:
   (everything but `payment`), which is ~16 orders. Listing all 1,250 by default
   buries the work that actually needs doing.
 
+### Images
+
+PocketBase only generates the thumbnail sizes declared on a file field, and
+`orders.images` declares none — so `?thumb=WxH` silently returns the original,
+around a megabyte a file. Images therefore go through Next's optimiser
+(`next/image`, no `unoptimized`), which cuts a gallery page from 45 MB to
+0.6 MB. Two consequences:
+
+- `images.dangerouslyAllowLocalIP` is on **only when the API host is a local
+  address**, because Next blocks the optimiser from fetching local IPs as an
+  SSRF guard. `remotePatterns` pins it to one host, port and path prefix.
+- SVGs are passed through with `unoptimized`. Do not turn on
+  `dangerouslyAllowSVG` — it would serve uploaded markup from our own origin.
+
+`images != ''` does **not** filter to records that have files; it matches every
+record. Anything that needs "orders with photographs" filters in memory.
+
 Search terms are interpolated into a PocketBase filter string, so they go
 through `quote()` first. A client named `O'Brien` is the everyday case; the
 adversarial one is the same mechanism.
