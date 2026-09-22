@@ -119,8 +119,14 @@ export function ReviewQueue({
   );
 }
 
+/**
+ * No width here on purpose. `w-full` in a shared class wins over any `w-20`
+ * added at the call site — they are the same specificity and Tailwind emits
+ * `w-full` last — which silently collapsed the item rows. Width belongs to
+ * whoever is doing the layout.
+ */
 const input =
-  "w-full rounded-md border border-stone-300 bg-white px-2 py-1.5 text-sm text-stone-900 placeholder:text-stone-400 focus:border-brass-600 focus:outline-none focus:ring-1 focus:ring-brass-600 dark:border-stone-600 dark:bg-stone-900 dark:text-stone-100";
+  "min-w-0 rounded-md border border-stone-300 bg-white px-2 py-1.5 text-sm text-stone-900 placeholder:text-stone-400 focus:border-brass-600 focus:outline-none focus:ring-1 focus:ring-brass-600 dark:border-stone-600 dark:bg-stone-900 dark:text-stone-100";
 
 /**
  * Numbers are read as they are typed, because a half-typed number is still a
@@ -280,19 +286,25 @@ function ProposalCard({
             ) : (
               <ul className="flex flex-col gap-1.5">
                 {draft.items.map((item, i) => (
-                  <li key={i} className="flex items-center gap-1.5">
+                  <li
+                    key={i}
+                    // Declared columns rather than four inputs negotiating in a
+                    // flex row: the product name is the part worth the space.
+                    className="grid grid-cols-[minmax(0,1fr)_4.5rem_3.25rem_5rem_1.5rem] items-center gap-1.5"
+                  >
                     <input
                       aria-label="Proizvod"
                       value={item.product}
+                      placeholder="Proizvod"
                       onChange={(e) => setItem(i, { product: e.target.value })}
-                      className={`${input} flex-1`}
+                      className={input}
                     />
                     <input
                       aria-label="Veličina"
                       value={item.size ?? ""}
                       placeholder="vel."
                       onChange={(e) => setItem(i, { size: e.target.value })}
-                      className={`${input} w-20`}
+                      className={input}
                     />
                     <input
                       aria-label="Količina"
@@ -300,7 +312,7 @@ function ProposalCard({
                       min={1}
                       value={item.quantity}
                       onChange={(e) => setItem(i, { quantity: Math.max(1, Number(e.target.value) || 1) })}
-                      className={`${input} w-16 tabular-nums`}
+                      className={`${input} tabular-nums`}
                     />
                     <input
                       aria-label="Cijena po komadu"
@@ -310,7 +322,7 @@ function ProposalCard({
                       value={item.unitPriceKm ?? ""}
                       placeholder="KM"
                       onChange={(e) => setItem(i, { unitPriceKm: asNumber(e.target.value) })}
-                      className={`${input} w-20 tabular-nums`}
+                      className={`${input} tabular-nums`}
                     />
                     <button
                       type="button"
@@ -318,7 +330,7 @@ function ProposalCard({
                       onClick={() =>
                         setDraft((d) => ({ ...d, items: d.items.filter((_, j) => j !== i) }))
                       }
-                      className="shrink-0 rounded-md px-1.5 py-1 text-stone-400 hover:bg-stone-100 hover:text-red-700 dark:hover:bg-stone-800 dark:hover:text-red-400"
+                      className="rounded-md text-stone-400 hover:bg-stone-100 hover:text-red-700 dark:hover:bg-stone-800 dark:hover:text-red-400"
                     >
                       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
                         <path d="M6 6l12 12M18 6L6 18" />
@@ -343,7 +355,7 @@ function ProposalCard({
                 value={draft.totalPriceKm ?? ""}
                 placeholder={computed !== null ? String(computed) : "—"}
                 onChange={(e) => setDraft((d) => ({ ...d, totalPriceKm: asNumber(e.target.value) }))}
-                className={`${input} tabular-nums`}
+                className={`${input} w-full tabular-nums`}
               />
             </Labelled>
 
@@ -354,7 +366,7 @@ function ProposalCard({
               <input
                 value={draft.customer.name ?? ""}
                 onChange={(e) => setCustomer("name", e.target.value)}
-                className={input}
+                className={`${input} w-full`}
               />
             </Labelled>
 
@@ -362,7 +374,7 @@ function ProposalCard({
               <input
                 value={draft.customer.phone ?? ""}
                 onChange={(e) => setCustomer("phone", e.target.value)}
-                className={input}
+                className={`${input} w-full`}
               />
             </Labelled>
 
@@ -370,7 +382,7 @@ function ProposalCard({
               <input
                 value={draft.customer.street ?? ""}
                 onChange={(e) => setCustomer("street", e.target.value)}
-                className={input}
+                className={`${input} w-full`}
               />
             </Labelled>
 
@@ -379,14 +391,14 @@ function ProposalCard({
                 <input
                   value={draft.customer.postcode ?? ""}
                   onChange={(e) => setCustomer("postcode", e.target.value)}
-                  className={`${input} tabular-nums`}
+                  className={`${input} w-full tabular-nums`}
                 />
               </Labelled>
               <Labelled label="Mjesto">
                 <input
                   value={draft.customer.city ?? ""}
                   onChange={(e) => setCustomer("city", e.target.value)}
-                  className={input}
+                  className={`${input} w-full`}
                 />
               </Labelled>
             </div>
@@ -395,7 +407,7 @@ function ProposalCard({
               <input
                 value={draft.engraving ?? ""}
                 onChange={(e) => setDraft((d) => ({ ...d, engraving: e.target.value }))}
-                className={input}
+                className={`${input} w-full`}
               />
             </Labelled>
 
