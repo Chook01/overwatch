@@ -2,7 +2,7 @@
 
 import { useActionState, useState } from "react";
 import type { ClientSettings } from "@/lib/settings";
-import { saveSettings, testExtraction, type SaveState, type TestState } from "./actions";
+import { saveSettings, testExtraction, testShop, type SaveState, type ShopTestState, type TestState } from "./actions";
 
 const card =
   "rounded-lg border border-stone-200 bg-white p-4 dark:border-stone-700 dark:bg-stone-900";
@@ -20,7 +20,7 @@ Mrkonjić Grad
 Podorugla bb
 065/293-296`;
 
-type Tab = "prepoznavanje" | "veza";
+type Tab = "prepoznavanje" | "trgovina" | "veza";
 
 export function SettingsTabs({
   settings, connection, pbUrl, account, defaultPrompt,
@@ -44,6 +44,7 @@ export function SettingsTabs({
       >
         {([
           ["prepoznavanje", "Prepoznavanje iz opisa"],
+          ["trgovina", "Web Shop"],
           ["veza", "Veza i račun"],
         ] as const).map(([id, label]) => (
           <button
@@ -63,9 +64,11 @@ export function SettingsTabs({
         ))}
       </div>
 
-      {tab === "prepoznavanje" ? (
+      {tab === "prepoznavanje" && (
         <ExtractionTab settings={settings} defaultPrompt={defaultPrompt} />
-      ) : (
+      )}
+      {tab === "trgovina" && <ShopTab settings={settings} />}
+      {tab === "veza" && (
         <ConnectionTab connection={connection} pbUrl={pbUrl} account={account} />
       )}
     </div>
@@ -246,6 +249,163 @@ function ExtractionTab({
           </div>
         )}
       </section>
+    </div>
+  );
+}
+
+function ShopTab({ settings }: { settings: ClientSettings }) {
+  const [state, action, saving] = useActionState<SaveState, FormData>(saveSettings, {});
+  const [test, setTest] = useState<ShopTestState | null>(null);
+  const [testing, setTesting] = useState(false);
+
+  async function runTest() {
+    setTesting(true);
+    setTest(await testShop());
+    setTesting(false);
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <form action={action} className="flex flex-col gap-4">
+        {/* The extraction tab's values ride along, because both tabs post to
+            the same action and an omitted field would be read as cleared. */}
+        <input type="hidden" name="baseUrl" value={settings.baseUrl} />
+        <input type="hidden" name="model" value={settings.model} />
+        <input type="hidden" name="prompt" value={settings.prompt} />
+        <input type="hidden" name="temperature" value={settings.temperature} />
+        <input type="hidden" name="batchSize" value={settings.batchSize} />
+        <input type="hidden" name="requestDelayMs" value={settings.requestDelayMs} />
+        <input type="hidden" name="autoAccept" value={settings.autoAccept} />
+        {settings.verifyAgainstSource && (
+          <input type="hidden" name="verifyAgainstSource" value="on" />
+        )}
+
+        <section className={card}>
+          <h2 className={legend}>Trgovina</h2>
+          <Field
+            label="Adresa trgovine"
+            htmlFor="wooUrl"
+            hint="Korijen stranice, bez putanje. Mora biti https:// — ključ i tajna inače putuju otvoreno."
+          >
+            <input
+              id="wooUrl"
+              name="wooUrl"
+              defaultValue={settings.wooUrl}
+              placeholder="https://graver-elite.com"
+              className={field}
+            />
+          </Field>
+
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <div>
+              <Field
+                label="Consumer key"
+                htmlFor="wooKey"
+                hint={
+                  settings.hasWooKey
+                    ? `Spremljen (${settings.wooKeyHint}). Prazno = nepromijenjen.`
+                    : "WooCommerce → Postavke → Napredno → REST API."
+                }
+              >
+                <input
+                  id="wooKey"
+                  name="wooKey"
+                  type="password"
+                  autoComplete="off"
+                  placeholder={settings.hasWooKey ? "•••••••••••••" : "ck_…"}
+                  className={field}
+                />
+              </Field>
+              {settings.hasWooKey && (
+                <label className="mt-2 flex items-center gap-2.5 text-sm text-stone-700 dark:text-stone-300">
+                  <input type="checkbox" name="clearWooKey" className="size-4 accent-brass-600 dark:accent-brass-400" />
+                  Obriši ključ
+                </label>
+              )}
+            </div>
+
+            <div>
+              <Field
+                label="Consumer secret"
+                htmlFor="wooSecret"
+                hint={settings.hasWooSecret ? "Spremljena. Prazno = nepromijenjena." : "Prava: Read/Write."}
+              >
+                <input
+                  id="wooSecret"
+                  name="wooSecret"
+                  type="password"
+                  autoComplete="off"
+                  placeholder={settings.hasWooSecret ? "•••••••••••••" : "cs_…"}
+                  className={field}
+                />
+              </Field>
+              {settings.hasWooSecret && (
+                <label className="mt-2 flex items-center gap-2.5 text-sm text-stone-700 dark:text-stone-300">
+                  <input type="checkbox" name="clearWooSecret" className="size-4 accent-brass-600 dark:accent-brass-400" />
+                  Obriši tajnu
+                </label>
+              )}
+            </div>
+          </div>
+        </section>
+
+        <section className={card}>
+          <h2 className={legend}>Prijenos</h2>
+          <Field
+            label="Statusi koji se preuzimaju"
+            htmlFor="wooStatuses"
+            hint="Odvojeni zarezom. `completed` je namjerno izostavljen — te su za trgovinu gotove."
+          >
+            <input
+              id="wooStatuses"
+              name="wooStatuses"
+              defaultValue={settings.wooStatuses}
+              className={`${field} sm:w-80`}
+            />
+          </Field>
+
+          <label className="mt-3 flex items-start gap-2.5 text-sm text-stone-700 dark:text-stone-300">
+            <input type="checkbox" name="wooPushTracking" defaultChecked={settings.wooPushTracking}
+              className="mt-0.5 size-4 shrink-0 accent-brass-600 dark:accent-brass-400" />
+            <span>
+              Pošalji broj pošiljke natrag u trgovinu
+              <span className="mt-0.5 block text-xs text-stone-500 dark:text-stone-400">
+                Kad spremite broj pošiljke na nalogu koji je došao iz trgovine.
+              </span>
+            </span>
+          </label>
+
+          <label className="mt-3 flex items-start gap-2.5 text-sm text-stone-700 dark:text-stone-300">
+            <input type="checkbox" name="wooCompleteOnPaid" defaultChecked={settings.wooCompleteOnPaid}
+              className="mt-0.5 size-4 shrink-0 accent-brass-600 dark:accent-brass-400" />
+            <span>
+              Označi narudžbu završenom kad nalog postane Plaćeno
+              <span className="mt-0.5 block text-xs text-stone-500 dark:text-stone-400">
+                Trgovina tada obično šalje kupcu obavijest. Uključite tek kad ste sigurni.
+              </span>
+            </span>
+          </label>
+        </section>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <button type="submit" disabled={saving}
+            className="rounded-md bg-brass-600 px-4 py-2 text-sm font-medium text-white hover:bg-brass-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-600 focus-visible:ring-offset-2 disabled:opacity-60 dark:bg-brass-400 dark:text-stone-900 dark:hover:bg-brass-300 dark:focus-visible:ring-offset-stone-950">
+            {saving ? "Spremanje…" : "Spremi postavke"}
+          </button>
+          <button type="button" onClick={runTest} disabled={testing}
+            className="rounded-md border border-stone-300 px-4 py-2 text-sm text-stone-700 hover:bg-stone-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-600 disabled:opacity-60 dark:border-stone-600 dark:text-stone-300 dark:hover:bg-stone-800">
+            {testing ? "Provjera…" : "Provjeri vezu"}
+          </button>
+          {state.ok && <span className="text-sm text-emerald-700 dark:text-emerald-400">{state.ok}</span>}
+          {state.error && <span className="text-sm text-red-700 dark:text-red-400">{state.error}</span>}
+        </div>
+      </form>
+
+      {test && (
+        <p className={`text-sm ${test.error ? "text-red-700 dark:text-red-400" : "text-emerald-700 dark:text-emerald-400"}`}>
+          {test.error ?? test.ok}
+        </p>
+      )}
     </div>
   );
 }

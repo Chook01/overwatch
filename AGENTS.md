@@ -165,3 +165,29 @@ blank and empty means "unchanged". Run `npm test` after touching the checker.
 The `orders` collection needs these fields for accepting to work: `price`
 (number), `customer_name`, `customer_phone`, `customer_address` (text),
 `items` (json), `extracted_at` (text).
+
+## WooCommerce
+
+`/trgovina` brings shop orders across with their customer, address, line items
+and total already structured — the shop is the one channel where that data
+exists upstream, and the old process was to retype it into `description`,
+destroying it.
+
+- It is **4.5% of orders and flat** (2–7% a quarter for two years). The case
+  for it is not volume, it is that nothing has to be retyped and that a
+  tracking number can go back to the customer.
+- Credentials live in settings with the AI key and never reach the browser;
+  `wooSecret` has no hint at all, since a consumer key is semi-public and a
+  secret is not.
+- **https is required.** Over plain HTTP the key and secret travel in the
+  clear and Woo expects OAuth 1.0a rather than Basic auth, so it is refused
+  rather than downgraded.
+- Which shop orders have been imported lives in `data/woocommerce.json`, not on
+  the order, to avoid another schema change. Losing that file means the
+  importer forgets what it has seen — which is why the screen lists what it is
+  about to create and nothing is created without a click.
+- Pushing back is **never fatal**: the tracker order is already saved, so a
+  shop that is down reports itself and does not turn a good save into a failed
+  one.
+- Imported orders leave `extracted_at` empty on purpose. Nothing about them was
+  guessed, so they must not look like something a model read.

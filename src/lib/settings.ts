@@ -67,14 +67,31 @@ const Settings = z.object({
   verifyAgainstSource: z.boolean().default(true),
   /** Which confidences may be accepted without being read first. */
   autoAccept: z.enum(["none", "high", "high-medium"]).default("none"),
+
+  /** WooCommerce store root, e.g. https://graver-elite.com — no trailing path. */
+  wooUrl: z.string().trim().default(""),
+  wooKey: z.string().default(""),
+  wooSecret: z.string().default(""),
+  /**
+   * Which WooCommerce statuses count as work to do. `completed` is excluded by
+   * default: those are finished as far as the shop is concerned.
+   */
+  wooStatuses: z.string().trim().default("processing,on-hold"),
+  /** Write a tracking number back to the shop when one is saved. */
+  wooPushTracking: z.boolean().default(true),
+  /** Mark the shop order completed when the tracker order is marked paid. */
+  wooCompleteOnPaid: z.boolean().default(false),
 });
 
 export type Settings = z.infer<typeof Settings>;
 
-/** What a client component is allowed to see: everything but the key itself. */
-export type ClientSettings = Omit<Settings, "apiKey"> & {
+/** What a client component is allowed to see: everything but the secrets. */
+export type ClientSettings = Omit<Settings, "apiKey" | "wooKey" | "wooSecret"> & {
   hasApiKey: boolean;
   apiKeyHint: string;
+  hasWooKey: boolean;
+  wooKeyHint: string;
+  hasWooSecret: boolean;
 };
 
 const FILE = path.join(process.cwd(), "data", "settings.json");
@@ -115,8 +132,16 @@ export function hintFor(apiKey: string): string {
 }
 
 export async function readClientSettings(): Promise<ClientSettings> {
-  const { apiKey, ...rest } = await readSettings();
-  return { ...rest, hasApiKey: apiKey.length > 0, apiKeyHint: hintFor(apiKey) };
+  const { apiKey, wooKey, wooSecret, ...rest } = await readSettings();
+  return {
+    ...rest,
+    hasApiKey: apiKey.length > 0,
+    apiKeyHint: hintFor(apiKey),
+    hasWooKey: wooKey.length > 0,
+    wooKeyHint: hintFor(wooKey),
+    // No hint for the secret: a consumer key is semi-public, a secret is not.
+    hasWooSecret: wooSecret.length > 0,
+  };
 }
 
 export { Settings as SettingsSchema };

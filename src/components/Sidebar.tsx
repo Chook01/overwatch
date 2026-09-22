@@ -50,6 +50,12 @@ const ICON = {
   ),
   // A cog, not the circle-with-rays that was here before — that is the sun
   // the theme toggle uses, and two controls should not wear the same mark.
+  trgovina: (
+    <>
+      <path d="M4 8.5h16l-1 10.5a1.5 1.5 0 0 1-1.5 1.4H6.5A1.5 1.5 0 0 1 5 19z" />
+      <path d="M8.5 8.5V6.6a3.5 3.5 0 0 1 7 0v1.9" />
+    </>
+  ),
   postavke: (
     <>
       <path d="M9.5 5.4 L9.8 2.6 L14.2 2.6 L14.5 5.4 L14.9 5.6 L17.1 3.9 L20.1 6.9 L18.4 9.1 L18.6 9.5 L21.4 9.8 L21.4 14.2 L18.6 14.5 L18.4 14.9 L20.1 17.1 L17.1 20.1 L14.9 18.4 L14.5 18.6 L14.2 21.4 L9.8 21.4 L9.5 18.6 L9.1 18.4 L6.9 20.1 L3.9 17.1 L5.6 14.9 L5.4 14.5 L2.6 14.2 L2.6 9.8 L5.4 9.5 L5.6 9.1 L3.9 6.9 L6.9 3.9 L9.1 5.6 Z" />
@@ -70,6 +76,7 @@ const LINKS = [
   { href: "/galerija", label: "Galerija", icon: ICON.galerija },
   { href: "/kerf", label: "Kerf", icon: ICON.kerf },
   { href: "/prepoznavanje", label: "Prepoznavanje", icon: ICON.prepoznavanje },
+  { href: "/trgovina", label: "Web Shop", icon: ICON.trgovina },
   { href: "/statistika", label: "Statistika", icon: ICON.statistika },
   { href: "/postavke", label: "Postavke", icon: ICON.postavke },
 ];

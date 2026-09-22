@@ -6,6 +6,8 @@ import { z } from "zod";
 import { auth } from "@/auth";
 import { extractNote, ExtractError, type Extraction } from "@/lib/extract";
 import { readSettings } from "@/lib/settings";
+import { updateWooOrder, WooError } from "@/lib/woocommerce";
+import { linkForOrder } from "@/lib/wooLinks";
 import { createOrder, deleteOrder, updateOrder } from "@/lib/pocketbase";
 import { PbError } from "@/lib/pocketbase";
 import type { TrackingEvent } from "@/lib/types";
@@ -39,6 +41,8 @@ export type ActionState = {
   error?: string;
   /** Set on a successful save; a token so two saves in a row both report. */
   savedAt?: number;
+  /** What, if anything, was sent on to the shop. */
+  shopNote?: string;
 };
 
 /**
@@ -124,6 +128,14 @@ export async function saveOrder(
     throw error;
   }
 
+  // Read back off the body that was actually sent, rather than re-deriving
+  // them: toPocketBase owns the validated values and this is what it produced.
+  const pushed = await pushToShop(
+    savedId,
+    String(body.get("trackingNumber") ?? ""),
+    String(body.get("status") ?? ""),
+  );
+
   revalidatePath("/nalozi");
   revalidatePath(`/nalozi/${savedId}`);
 
@@ -131,7 +143,7 @@ export async function saveOrder(
   // An edit stays put: redirecting would remount the form and throw away the
   // confirmation, and there is nowhere better to go than the page already open.
   if (!id) redirect(`/nalozi/${savedId}`);
-  return { savedAt: Date.now() };
+  return { savedAt: Date.now(), shopNote: pushed ?? undefined };
 }
 
 export async function removeOrder(id: string): Promise<void> {
@@ -224,5 +236,46 @@ function normaliseItems(raw: string): string {
     return JSON.stringify(parsed.success ? parsed.data : []);
   } catch {
     return "[]";
+  }
+}
+
+/**
+ * Send a tracking number, and optionally a completion, back to the shop.
+ *
+ * Only for orders that came from the shop, and never fatal: the tracker order
+ * is already saved by this point, and a shop that is down must not turn a
+ * successful save into a failed one. What happened is reported instead.
+ */
+async function pushToShop(
+  orderId: string,
+  trackingNumber: string,
+  status: string,
+): Promise<string | null> {
+  const link = await linkForOrder(orderId);
+  if (!link) return null;
+
+  const settings = await readSettings();
+  if (!settings.wooUrl || !settings.wooKey || !settings.wooSecret) return null;
+
+  const body: Record<string, unknown> = {};
+
+  if (settings.wooPushTracking && trackingNumber.trim()) {
+    // A note on the order rather than a custom field: every Woo install has
+    // notes, and plugins disagree about where a tracking number lives.
+    body.meta_data = [{ key: "_tracking_number", value: trackingNumber.trim() }];
+    body.customer_note = `Broj pošiljke: ${trackingNumber.trim()}`;
+  }
+  if (settings.wooCompleteOnPaid && status === "payment") {
+    body.status = "completed";
+  }
+  if (Object.keys(body).length === 0) return null;
+
+  try {
+    await updateWooOrder(settings, link.wooId, body);
+    return `Trgovina #${link.wooNumber} ažurirana.`;
+  } catch (error) {
+    return `Trgovina #${link.wooNumber} nije ažurirana: ${
+      error instanceof WooError ? error.message : "greška"
+    }`;
   }
 }

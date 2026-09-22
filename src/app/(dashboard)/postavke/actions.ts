@@ -7,6 +7,7 @@ import {
   DEFAULT_PROMPT, readSettings, writeSettings, hintFor,
   type Settings,
 } from "@/lib/settings";
+import { pingWoo, WooError } from "@/lib/woocommerce";
 
 export type SaveState = { ok?: string; error?: string; apiKeyHint?: string };
 
@@ -19,6 +20,10 @@ const Form = z.object({
   requestDelayMs: z.coerce.number().int().min(0).max(10_000),
   verifyAgainstSource: z.coerce.boolean(),
   autoAccept: z.enum(["none", "high", "high-medium"]),
+  wooUrl: z.union([z.literal(""), z.string().trim().url("Adresa trgovine nije ispravan URL.")]),
+  wooStatuses: z.string().trim(),
+  wooPushTracking: z.coerce.boolean(),
+  wooCompleteOnPaid: z.coerce.boolean(),
 });
 
 export async function saveSettings(
@@ -36,6 +41,10 @@ export async function saveSettings(
     requestDelayMs: form.get("requestDelayMs") ?? 250,
     verifyAgainstSource: form.get("verifyAgainstSource") === "on",
     autoAccept: form.get("autoAccept") ?? "none",
+    wooUrl: form.get("wooUrl") ?? "",
+    wooStatuses: form.get("wooStatuses") ?? "processing,on-hold",
+    wooPushTracking: form.get("wooPushTracking") === "on",
+    wooCompleteOnPaid: form.get("wooCompleteOnPaid") === "on",
   });
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message ?? "Neispravni podaci." };
@@ -49,7 +58,16 @@ export async function saveSettings(
   // rendered blank on every load, because the key is never sent to the browser.
   const apiKey = clearKey ? "" : typed.trim() ? typed.trim() : current.apiKey;
 
-  const next: Settings = { ...current, ...parsed.data, apiKey };
+  // Each secret follows the same rule as the AI key: blank means unchanged,
+  // and a tickbox is the only way to erase one.
+  const wooKey = form.get("clearWooKey") === "on"
+    ? ""
+    : String(form.get("wooKey") ?? "").trim() || current.wooKey;
+  const wooSecret = form.get("clearWooSecret") === "on"
+    ? ""
+    : String(form.get("wooSecret") ?? "").trim() || current.wooSecret;
+
+  const next: Settings = { ...current, ...parsed.data, apiKey, wooKey, wooSecret };
   try {
     await writeSettings(next);
   } catch (error) {
@@ -146,5 +164,19 @@ export async function testExtraction(note: string): Promise<TestState> {
           ? `Poziv nije uspio: ${error.message}`
           : "Poziv nije uspio.",
     };
+  }
+}
+
+export type ShopTestState = { ok?: string; error?: string };
+
+/** One real call to the shop, so a wrong key says so here and not mid-import. */
+export async function testShop(): Promise<ShopTestState> {
+  if (!(await auth())?.user) return { error: "Niste prijavljeni." };
+  const settings = await readSettings();
+  try {
+    const { orders } = await pingWoo(settings);
+    return { ok: `Veza radi. Trgovina prijavljuje ${orders} narudžbi u odabranim statusima.` };
+  } catch (error) {
+    return { error: error instanceof WooError ? error.message : "Provjera nije uspjela." };
   }
 }
