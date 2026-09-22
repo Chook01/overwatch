@@ -64,7 +64,10 @@ export function KerfStudio({ fonts }: { fonts: FontChoice[] }) {
   // the script faces arrive would silently lay the text out in a fallback.
   useEffect(() => {
     let cancelled = false;
-    Promise.all(fonts.map((f) => document.fonts.load(`80px ${f.family}`)))
+    // allSettled, then `ready` unconditionally: if one face fails to load, the
+    // wait for the rest must still happen. A catch that skipped `ready` would
+    // let the first build run against a fallback face and weld that instead.
+    Promise.allSettled(fonts.map((f) => document.fonts.load(`80px ${f.family}`)))
       .then(() => document.fonts.ready)
       .catch(() => undefined)
       .then(() => { if (!cancelled) setFontsReady(true); });
