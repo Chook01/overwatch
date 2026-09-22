@@ -35,7 +35,11 @@ const OrderInput = z.object({
   items: z.string(),
 });
 
-export type ActionState = { error?: string };
+export type ActionState = {
+  error?: string;
+  /** Set on a successful save; a token so two saves in a row both report. */
+  savedAt?: number;
+};
 
 /**
  * PocketBase takes the record and the uploaded files in one multipart body,
@@ -122,7 +126,12 @@ export async function saveOrder(
 
   revalidatePath("/nalozi");
   revalidatePath(`/nalozi/${savedId}`);
-  redirect(`/nalozi/${savedId}`);
+
+  // A new order goes to its own page, which is where the person wants to be.
+  // An edit stays put: redirecting would remount the form and throw away the
+  // confirmation, and there is nowhere better to go than the page already open.
+  if (!id) redirect(`/nalozi/${savedId}`);
+  return { savedAt: Date.now() };
 }
 
 export async function removeOrder(id: string): Promise<void> {

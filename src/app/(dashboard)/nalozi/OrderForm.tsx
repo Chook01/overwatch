@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { PhotoGrid, type PhotoRef } from "@/components/PhotoGrid";
-import { useActionState, useState } from "react";
+import { Toast } from "@/components/Toast";
+import { useActionState, useMemo, useState } from "react";
 import { extractDraft, saveOrder, removeOrder, trackParcel, type ActionState } from "./actions";
 import { StatusPill } from "@/components/StatusPill";
 import { formatDateTime } from "@/lib/date";
@@ -42,9 +43,43 @@ export function OrderForm({
   const [customerPhone, setCustomerPhone] = useState(order?.customerPhone ?? "");
   const [customerAddress, setCustomerAddress] = useState(order?.customerAddress ?? "");
   const [items, setItems] = useState<OrderItem[]>(order?.items ?? []);
+  const [location, setLocation] = useState<OrderLocation>(order?.location ?? "unknown");
+  /** Files are write-only in the DOM, so choosing one is tracked separately. */
+  const [hasNewPhotos, setHasNewPhotos] = useState(false);
 
   const [reading, setReading] = useState(false);
   const [readNote, setReadNote] = useState<string | null>(null);
+
+  /**
+   * Whether anything differs from the order as loaded.
+   *
+   * Compared against the props rather than tracked as a flag, so saving — which
+   * revalidates and hands down the saved order — makes this false again on its
+   * own. A flag would have to be reset by hand and would drift.
+   */
+  const dirty = useMemo(() => {
+    const itemsNow = JSON.stringify(items);
+    if (!order) {
+      // Nothing to differ from; a new order is savable once it has a client.
+      return client.trim().length > 0;
+    }
+    return (
+      client !== order.client ||
+      description !== order.description ||
+      status !== order.status ||
+      location !== order.location ||
+      tracking !== order.trackingNumber ||
+      price !== (order.price != null ? String(order.price) : "") ||
+      customerName !== order.customerName ||
+      customerPhone !== order.customerPhone ||
+      customerAddress !== order.customerAddress ||
+      itemsNow !== JSON.stringify(order.items) ||
+      hasNewPhotos
+    );
+  }, [
+    order, client, description, status, location, tracking, price,
+    customerName, customerPhone, customerAddress, items, hasNewPhotos,
+  ]);
 
   /**
    * Read the description that is already in the box. A pasted message is the
@@ -139,10 +174,11 @@ export function OrderForm({
         <div className="flex gap-2">
           <button
             type="submit"
-            disabled={pending}
+            disabled={pending || !dirty}
+            title={dirty ? undefined : "Nema promjena za spremanje"}
             className="rounded-md bg-brass-600 px-4 py-2 text-sm font-medium text-white hover:bg-brass-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-600 focus-visible:ring-offset-2 disabled:opacity-60 dark:bg-brass-400 dark:text-stone-900 dark:hover:bg-brass-300 dark:focus-visible:ring-offset-stone-950"
           >
-            {pending ? "Spremanje…" : "Spremi"}
+            {pending ? "Spremanje…" : dirty ? "Spremi" : "Spremljeno"}
           </button>
           <Link
             href="/nalozi"
@@ -153,6 +189,8 @@ export function OrderForm({
           {order && <DeleteButton id={order.id} client={order.client} />}
         </div>
       </div>
+
+      <Toast token={state.savedAt ?? 0} message="Nalog je spremljen." />
 
       {state.error && (
         <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-400">
@@ -180,7 +218,8 @@ export function OrderForm({
                 <select
                   id="location"
                   name="location"
-                  defaultValue={order?.location ?? "unknown"}
+                  value={location}
+                  onChange={(e) => setLocation(e.target.value as OrderLocation)}
                   className={field}
                 >
                   {LOCATION_ORDER.map((l: OrderLocation) => (
@@ -381,6 +420,7 @@ export function OrderForm({
                 type="file"
                 accept="image/*"
                 multiple
+                onChange={(e) => setHasNewPhotos((e.target.files?.length ?? 0) > 0)}
                 className="text-sm text-stone-600 file:mr-3 file:rounded-md file:border file:border-stone-300 file:bg-white file:px-3 file:py-1.5 file:text-sm file:text-stone-700 dark:text-stone-400 dark:file:border-stone-600 dark:file:bg-stone-900 dark:file:text-stone-300"
               />
             </div>
