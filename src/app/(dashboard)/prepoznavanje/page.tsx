@@ -13,9 +13,13 @@ export default async function PrepoznavanjePage() {
   ]);
 
   let remaining: number | null = null;
-  // Photographs are looked up here rather than copied into the proposal: they
-  // belong to the order and can change after a note has been read.
-  const photos: Record<string, { thumb: string; full: string; isVector: boolean }[]> = {};
+  // Looked up here rather than copied into the proposal: the client name and
+  // the photographs belong to the order and can change after a note has been
+  // read. It also means proposals queued before this existed get them too.
+  const context: Record<
+    string,
+    { client: string; photos: { thumb: string; full: string; isVector: boolean }[] }
+  > = {};
 
   try {
     const orders = await listAllOrders(session?.user?.pbToken);
@@ -25,11 +29,14 @@ export default async function PrepoznavanjePage() {
     const wanted = new Set(pending.map((p) => p.orderId));
     for (const order of orders) {
       if (!wanted.has(order.id)) continue;
-      photos[order.id] = order.images.map((filename) => ({
-        thumb: fileUrl(order, filename),
-        full: fileUrl(order, filename),
-        isVector: filename.toLowerCase().endsWith(".svg"),
-      }));
+      context[order.id] = {
+        client: order.client,
+        photos: order.images.map((filename) => ({
+          thumb: fileUrl(order, filename),
+          full: fileUrl(order, filename),
+          isVector: filename.toLowerCase().endsWith(".svg"),
+        })),
+      };
     }
   } catch (error) {
     if (!(error instanceof PbError)) throw error;
@@ -47,7 +54,7 @@ export default async function PrepoznavanjePage() {
 
       <ReviewQueue
         pending={pending}
-        photos={photos}
+        context={context}
         tally={tally}
         remaining={remaining}
         batchSize={settings.batchSize}

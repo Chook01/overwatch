@@ -19,10 +19,11 @@ const CONFIDENCE: Record<Proposal["extraction"]["confidence"], { label: string; 
 };
 
 export function ReviewQueue({
-  pending, photos, tally, remaining, batchSize, configured,
+  pending, context, tally, remaining, batchSize, configured,
 }: {
   pending: Proposal[];
-  photos: Record<string, PhotoRef[]>;
+  /** The live order behind each proposal: its client name and photographs. */
+  context: Record<string, { client: string; photos: PhotoRef[] }>;
   tally: Record<Proposal["status"], number>;
   remaining: number | null;
   batchSize: number;
@@ -105,7 +106,8 @@ export function ReviewQueue({
             <ProposalCard
               key={p.orderId}
               proposal={p}
-              photos={photos[p.orderId] ?? []}
+              client={context[p.orderId]?.client ?? ""}
+              photos={context[p.orderId]?.photos ?? []}
               busy={busyId === p.orderId}
               onAccept={(edited) => accept(p.orderId, edited)}
               onReject={() => reject(p.orderId)}
@@ -125,9 +127,10 @@ const asText = (v: string) => (v.trim() === "" ? null : v.trim());
 const asNumber = (v: string) => (v.trim() === "" ? null : Number(v));
 
 function ProposalCard({
-  proposal, photos, busy, onAccept, onReject,
+  proposal, client, photos, busy, onAccept, onReject,
 }: {
   proposal: Proposal;
+  client: string;
   photos: PhotoRef[];
   busy: boolean;
   onAccept: (edited: Extraction) => void;
@@ -201,6 +204,11 @@ function ProposalCard({
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="flex flex-col gap-3">
           <div>
+            <p className={`${legend} mb-1`}>Klijent</p>
+            <p className="mb-3 text-base font-semibold">
+              {client || <span className="font-normal text-stone-400 dark:text-stone-500">Bez imena</span>}
+            </p>
+
             <p className={`${legend} mb-1.5`}>Opis naloga</p>
             <pre className="max-h-52 overflow-auto rounded-md border border-stone-200 bg-stone-50 p-3 text-xs leading-relaxed whitespace-pre-wrap text-stone-700 dark:border-stone-700 dark:bg-stone-950 dark:text-stone-300">
               {proposal.note}
