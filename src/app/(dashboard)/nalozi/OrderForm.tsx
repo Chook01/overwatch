@@ -1,7 +1,7 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
+import { PhotoGrid, type PhotoRef } from "@/components/PhotoGrid";
 import { useActionState, useState } from "react";
 import { saveOrder, removeOrder, trackParcel, type ActionState } from "./actions";
 import { StatusPill } from "@/components/StatusPill";
@@ -20,8 +20,8 @@ export function OrderForm({
 }: {
   /** Null when creating; the form is the same either way. */
   order: Order | null;
-  /** Pre-built thumbnail URLs — the component never talks to PocketBase. */
-  photos: { thumb: string; full: string }[];
+  /** Pre-built file URLs — the component never talks to PocketBase. */
+  photos: PhotoRef[];
 }) {
   const [state, action, pending] = useActionState<ActionState, FormData>(
     saveOrder.bind(null, order?.id ?? null),
@@ -135,26 +135,7 @@ export function OrderForm({
             <h2 className="mb-3 text-sm font-semibold text-stone-700 dark:text-stone-300">
               Fotografije {photos.length > 0 && `(${photos.length})`}
             </h2>
-            <div className="flex flex-wrap gap-2">
-              {photos.map((photo) => (
-                <a
-                  key={photo.thumb}
-                  href={photo.full}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="block overflow-hidden rounded-md border border-stone-300 hover:border-brass-600 dark:border-stone-600 dark:hover:border-brass-400"
-                >
-                  <Image
-                    src={photo.thumb}
-                    alt=""
-                    width={84}
-                    height={64}
-                    className="h-16 w-21 object-cover"
-                    unoptimized
-                  />
-                </a>
-              ))}
-            </div>
+            <PhotoGrid photos={photos} />
             <div className="mt-3 flex flex-col gap-1.5">
               <label htmlFor="photos" className={label}>Dodaj fotografije</label>
               <input

@@ -16,11 +16,13 @@ export default async function NalogPage(props: PageProps<"/nalozi/[id]">) {
     throw error;
   }
 
-  // Thumbnail URLs are built here so the client component stays unaware of
-  // where the files live.
+  // Built here so the client component stays unaware of where the files live.
+  // No `?thumb=`: the field declares no thumbnail sizes, so PocketBase would
+  // return the original anyway. Next resizes the thumbnails instead.
   const photos = order.images.map((filename) => ({
-    thumb: fileUrl(order, filename, "168x128"),
+    thumb: fileUrl(order, filename),
     full: fileUrl(order, filename),
+    isVector: filename.toLowerCase().endsWith(".svg"),
   }));
 
   return (
