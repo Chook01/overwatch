@@ -122,9 +122,43 @@ export function ReviewQueue({
 const input =
   "w-full rounded-md border border-stone-300 bg-white px-2 py-1.5 text-sm text-stone-900 placeholder:text-stone-400 focus:border-brass-600 focus:outline-none focus:ring-1 focus:ring-brass-600 dark:border-stone-600 dark:bg-stone-900 dark:text-stone-100";
 
-/** Empty input means "no value", not zero or an empty string. */
-const asText = (v: string) => (v.trim() === "" ? null : v.trim());
-const asNumber = (v: string) => (v.trim() === "" ? null : Number(v));
+/**
+ * Numbers are read as they are typed, because a half-typed number is still a
+ * number. Text is NOT: trimming during onChange means a trailing space is
+ * removed and the controlled input is reset before the next character, so a
+ * space can never be typed at all. Text is normalised once, on accept.
+ */
+const asNumber = (v: string) => {
+  if (v.trim() === "") return null;
+  const n = Number(v);
+  // "-" and "1e" are what a number field hands back mid-typing.
+  return Number.isFinite(n) ? n : null;
+};
+
+/** Empty means "no value" — applied when the edit is submitted, not while typing. */
+const asText = (v: string | null) => {
+  const t = (v ?? "").trim();
+  return t === "" ? null : t;
+};
+
+/** Tidy the draft on its way out: trim text, drop blanks, drop empty rows. */
+function normalise(draft: Extraction): Extraction {
+  return {
+    ...draft,
+    items: draft.items
+      .map((i) => ({ ...i, product: (i.product ?? "").trim(), size: asText(i.size) }))
+      .filter((i) => i.product !== ""),
+    engraving: asText(draft.engraving),
+    unparsed: asText(draft.unparsed),
+    customer: {
+      name: asText(draft.customer.name),
+      street: asText(draft.customer.street),
+      city: asText(draft.customer.city),
+      postcode: asText(draft.customer.postcode),
+      phone: asText(draft.customer.phone),
+    },
+  };
+}
 
 function ProposalCard({
   proposal, client, photos, busy, onAccept, onReject,
@@ -147,7 +181,7 @@ function ProposalCard({
   const total = draft.totalPriceKm ?? computed;
 
   function setCustomer(field: keyof Extraction["customer"], value: string) {
-    setDraft((d) => ({ ...d, customer: { ...d.customer, [field]: asText(value) } }));
+    setDraft((d) => ({ ...d, customer: { ...d.customer, [field]: value } }));
   }
 
   function setItem(index: number, patch: Partial<Extraction["items"][number]>) {
@@ -184,7 +218,7 @@ function ProposalCard({
         <span className="ml-auto flex gap-2">
           <button
             type="button"
-            onClick={() => onAccept(draft)}
+            onClick={() => onAccept(normalise(draft))}
             disabled={busy}
             className="rounded-md bg-brass-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-brass-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-600 disabled:opacity-50 dark:bg-brass-400 dark:text-stone-900 dark:hover:bg-brass-300"
           >
@@ -257,7 +291,7 @@ function ProposalCard({
                       aria-label="Veličina"
                       value={item.size ?? ""}
                       placeholder="vel."
-                      onChange={(e) => setItem(i, { size: asText(e.target.value) })}
+                      onChange={(e) => setItem(i, { size: e.target.value })}
                       className={`${input} w-20`}
                     />
                     <input
@@ -360,7 +394,7 @@ function ProposalCard({
             <Labelled label="Gravura">
               <input
                 value={draft.engraving ?? ""}
-                onChange={(e) => setDraft((d) => ({ ...d, engraving: asText(e.target.value) }))}
+                onChange={(e) => setDraft((d) => ({ ...d, engraving: e.target.value }))}
                 className={input}
               />
             </Labelled>
