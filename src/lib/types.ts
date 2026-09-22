@@ -39,6 +39,26 @@ export interface Order {
   createdByName: string;
   created: string;
   updated: string;
+
+  /**
+   * Fields read out of `description` by the extraction tool and accepted by a
+   * person. Absent on every order that has not been through it, which is most
+   * of them — `extractedAt` is what says whether the rest mean anything.
+   */
+  price: number | null;
+  customerName: string;
+  customerPhone: string;
+  customerAddress: string;
+  items: OrderItem[];
+  extractedAt: string;
+}
+
+/** One line of an order, as accepted in the review screen. */
+export interface OrderItem {
+  product: string;
+  size: string | null;
+  quantity: number;
+  unitPriceKm: number | null;
 }
 
 /** A PocketBase user account. */

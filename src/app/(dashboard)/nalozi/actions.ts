@@ -23,6 +23,12 @@ const OrderInput = z.object({
     "unknown",
   ]),
   trackingNumber: z.string().trim(),
+  // Accepted from the order screen so a wrong price can be corrected where it
+  // is noticed. Line items stay in the review screen, which is built for them.
+  price: z.union([z.literal(""), z.coerce.number().min(0).max(1_000_000)]),
+  customerName: z.string().trim(),
+  customerPhone: z.string().trim(),
+  customerAddress: z.string().trim(),
 });
 
 export type ActionState = { error?: string };
@@ -39,10 +45,28 @@ function toPocketBase(form: FormData): FormData {
     status: form.get("status") ?? "order",
     location: form.get("location") ?? "unknown",
     trackingNumber: form.get("trackingNumber") ?? "",
+    price: form.get("price") ?? "",
+    customerName: form.get("customerName") ?? "",
+    customerPhone: form.get("customerPhone") ?? "",
+    customerAddress: form.get("customerAddress") ?? "",
   });
 
   const body = new FormData();
-  for (const [key, value] of Object.entries(parsed)) body.append(key, value);
+  body.append("client", parsed.client);
+  body.append("description", parsed.description);
+  body.append("status", parsed.status);
+  body.append("location", parsed.location);
+  body.append("trackingNumber", parsed.trackingNumber);
+  // PocketBase field names, which are snake_case and do not match the form's.
+  //
+  // An empty price is omitted rather than sent as "": a PATCH only touches the
+  // fields it carries, so leaving it out keeps whatever is there. Sending ""
+  // to a number field risks the service rejecting the whole update, which
+  // would break saving every order that has no price — most of them.
+  if (parsed.price !== "") body.append("price", String(parsed.price));
+  body.append("customer_name", parsed.customerName);
+  body.append("customer_phone", parsed.customerPhone);
+  body.append("customer_address", parsed.customerAddress);
 
   for (const file of form.getAll("photos")) {
     if (file instanceof File && file.size > 0) body.append("images+", file);

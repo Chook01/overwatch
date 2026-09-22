@@ -1,4 +1,4 @@
-import type { Order, OrderLocation, OrderStatus, PbList, PbUser } from "./types";
+import type { Order, OrderItem, OrderLocation, OrderStatus, PbList, PbUser } from "./types";
 
 export const PB_URL = (
   process.env.NEXT_PUBLIC_PB_URL ?? "http://127.0.0.1:8090"
@@ -83,7 +83,53 @@ function normalise(raw: Record<string, unknown>): Order {
     createdByName: String(expanded?.name || expanded?.username || ""),
     created: String(raw.created ?? ""),
     updated: String(raw.updated ?? ""),
+
+    // An empty PocketBase number field comes back as 0, which is a real price
+    // an order could have. Only the absence of extracted_at distinguishes
+    // "never read" from "read, and it was free".
+    price: raw.extracted_at ? toNumber(raw.price) : null,
+    customerName: String(raw.customer_name ?? ""),
+    customerPhone: String(raw.customer_phone ?? ""),
+    customerAddress: String(raw.customer_address ?? ""),
+    items: toItems(raw.items),
+    extractedAt: String(raw.extracted_at ?? ""),
   };
+}
+
+function toNumber(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+/**
+ * A PocketBase JSON field arrives parsed, but the same column written by hand
+ * or by an older client can be a string. Anything that is not a usable row is
+ * dropped rather than rendered as `undefined × undefined`.
+ */
+function toItems(value: unknown): OrderItem[] {
+  let raw = value;
+  if (typeof raw === "string") {
+    try {
+      raw = JSON.parse(raw);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(raw)) return [];
+
+  return raw.flatMap((entry) => {
+    if (typeof entry !== "object" || entry === null) return [];
+    const row = entry as Record<string, unknown>;
+    const product = String(row.product ?? "").trim();
+    if (!product) return [];
+    return [{
+      product,
+      size: row.size == null || row.size === "" ? null : String(row.size),
+      quantity: Math.max(1, Number(row.quantity) || 1),
+      unitPriceKm: toNumber(row.unitPriceKm),
+    }];
+  });
 }
 
 /**

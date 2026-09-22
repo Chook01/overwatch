@@ -132,6 +132,98 @@ export function OrderForm({
           </div>
 
           <div className={card}>
+            <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+              <h2 className="text-sm font-semibold text-stone-700 dark:text-stone-300">
+                Cijena i kupac
+              </h2>
+              <span className="text-xs text-stone-400 dark:text-stone-500">
+                {order?.extractedAt
+                  ? `Prepoznato iz opisa ${formatDateTime(order.extractedAt)}`
+                  : "Nije prepoznato iz opisa"}
+              </span>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-[8rem_1fr]">
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="price" className={label}>Cijena (KM)</label>
+                <input
+                  id="price"
+                  name="price"
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  defaultValue={order?.price ?? ""}
+                  className={`${field} tabular-nums`}
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="customerName" className={label}>Kupac</label>
+                <input
+                  id="customerName"
+                  name="customerName"
+                  defaultValue={order?.customerName ?? ""}
+                  className={field}
+                />
+              </div>
+            </div>
+
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="customerPhone" className={label}>Telefon</label>
+                <input
+                  id="customerPhone"
+                  name="customerPhone"
+                  defaultValue={order?.customerPhone ?? ""}
+                  className={field}
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="customerAddress" className={label}>Adresa</label>
+                <textarea
+                  id="customerAddress"
+                  name="customerAddress"
+                  rows={3}
+                  defaultValue={order?.customerAddress ?? ""}
+                  className={`${field} resize-y leading-relaxed`}
+                />
+              </div>
+            </div>
+
+            {order && order.items.length > 0 && (
+              <div className="mt-4">
+                <p className={`${label} mb-1.5`}>Stavke</p>
+                <ul className="flex flex-col gap-1 text-sm">
+                  {order.items.map((item, i) => (
+                    <li key={i} className="flex items-baseline gap-2">
+                      <span className="tabular-nums text-stone-500 dark:text-stone-400">
+                        {item.quantity}×
+                      </span>
+                      <span className="min-w-0 truncate">{item.product}</span>
+                      {item.size && (
+                        <span className="text-xs text-stone-500 dark:text-stone-400">
+                          ({item.size})
+                        </span>
+                      )}
+                      <span className="ml-auto shrink-0 tabular-nums text-stone-500 dark:text-stone-400">
+                        {item.unitPriceKm !== null
+                          ? `${item.unitPriceKm} KM${item.quantity > 1 ? ` · ${item.unitPriceKm * item.quantity} KM` : ""}`
+                          : "—"}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-2 text-xs text-stone-500 dark:text-stone-400">
+                  Stavke se uređuju u{" "}
+                  <Link href="/prepoznavanje" className="text-brass-700 hover:underline dark:text-brass-300">
+                    Prepoznavanju
+                  </Link>
+                  .
+                </p>
+              </div>
+            )}
+          </div>
+
+          <div className={card}>
             <h2 className="mb-3 text-sm font-semibold text-stone-700 dark:text-stone-300">
               Fotografije {photos.length > 0 && `(${photos.length})`}
             </h2>
@@ -246,6 +338,9 @@ export function OrderForm({
                   <Row term="Kreirao" value={order.createdByName} />
                 )}
                 <Row term="Fotografije" value={String(order.images.length)} />
+                {order.price !== null && (
+                  <Row term="Cijena" value={`${order.price} KM`} />
+                )}
               </dl>
             </div>
           )}
