@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { StatusPill } from "@/components/StatusPill";
 import { timeAgo } from "@/lib/date";
-import { LOCATION_LABEL, STATUS_BORDER, STATUS_LABEL, STATUS_ORDER } from "@/lib/labels";
+import { LOCATION_LABEL, STATUS_BORDER, STATUS_LABEL, statusesFor } from "@/lib/labels";
 import type { Order } from "@/lib/types";
 import { useStoredView } from "@/lib/useStoredView";
 
@@ -13,6 +13,8 @@ export function OrdersResults(props: {
   orders: Order[];
   page: number;
   totalPages: number;
+  /** The active status filter, so the board only draws columns it can fill. */
+  status: string;
 }) {
   return (
     <Suspense fallback={null}>
@@ -25,10 +27,12 @@ function Results({
   orders,
   page,
   totalPages,
+  status,
 }: {
   orders: Order[];
   page: number;
   totalPages: number;
+  status: string;
 }) {
   const [view, setView] = useStoredView();
 
@@ -54,7 +58,19 @@ function Results({
         </div>
       </div>
 
-      {view === "list" ? <Table orders={orders} /> : <Board orders={orders} />}
+      {view === "list" ? (
+        <Table orders={orders} />
+      ) : (
+        <>
+          {totalPages > 1 && (
+            <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-400">
+              Ploča prikazuje samo ovu stranicu ({orders.length} od{" "}
+              {totalPages} stranica). Suzite filter da vidite cijelu sliku.
+            </p>
+          )}
+          <Board orders={orders} status={status} />
+        </>
+      )}
 
       {totalPages > 1 && <Pager page={page} totalPages={totalPages} />}
     </div>
@@ -161,10 +177,26 @@ function Table({ orders }: { orders: Order[] }) {
   );
 }
 
-function Board({ orders }: { orders: Order[] }) {
+/** Column counts a filter can produce, as literal classes. */
+const GRID: Record<number, string> = {
+  1: "md:grid-cols-1",
+  2: "md:grid-cols-2",
+  3: "md:grid-cols-2 xl:grid-cols-3",
+  4: "md:grid-cols-2 xl:grid-cols-4",
+};
+
+function Board({ orders, status }: { orders: Order[]; status: string }) {
+  // Columns come from the filter, not from every status that exists: under
+  // "Aktivni" a Plaćeno column could never hold anything, and an always-empty
+  // column reads as "nothing is paid" rather than "you filtered it out".
+  const columns = statusesFor(status);
+
   return (
-    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-      {STATUS_ORDER.map((status) => {
+    // Written out as whole class names rather than built from the count:
+    // Tailwind scans the source for literals and generates nothing for a
+    // class assembled at runtime.
+    <div className={`grid gap-4 ${GRID[columns.length] ?? GRID[4]}`}>
+      {columns.map((status) => {
         const column = orders.filter((o) => o.status === status);
         return (
           <section key={status} className="flex min-w-0 flex-col gap-2.5">

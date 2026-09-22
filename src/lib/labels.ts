@@ -57,3 +57,17 @@ export const STATUS_BORDER: Record<OrderStatus, string> = {
   delivery: "border-blue-500",
   payment: "border-emerald-500",
 };
+
+/**
+ * The statuses a given filter can return.
+ *
+ * The board must draw its columns from this rather than from STATUS_ORDER:
+ * under the default "active" filter a Plaćeno column can never hold anything,
+ * and an always-empty column reads as "no paid orders" when the truth is "you
+ * are not looking at them".
+ */
+export function statusesFor(filter: string): OrderStatus[] {
+  if (filter === "active") return ["order", "done", "delivery"];
+  if (filter === "all" || filter === "") return STATUS_ORDER;
+  return STATUS_ORDER.filter((s) => s === filter);
+}

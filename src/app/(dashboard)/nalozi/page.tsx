@@ -91,6 +91,7 @@ export default async function NaloziPage(props: PageProps<"/nalozi">) {
           orders={result.items}
           page={result.page}
           totalPages={result.totalPages}
+          status={status}
         />
       )}
     </div>
