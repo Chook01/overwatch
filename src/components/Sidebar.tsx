@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Logo } from "./Logo";
 import { ThemeToggle } from "./ThemeToggle";
 import { LogoutButton } from "./LogoutButton";
@@ -91,18 +91,49 @@ const ICON = {
   ),
 };
 
-const LINKS = [
-  { href: "/nalozi", label: "Nalozi", icon: ICON.nalozi },
-  { href: "/nalozi/novi", label: "Novi nalog", icon: ICON.novi },
-  { href: "/galerija", label: "Galerija", icon: ICON.galerija },
-  { href: "/kerf", label: "Kerf", icon: ICON.kerf },
-  { href: "/prepoznavanje", label: "Prepoznavanje", icon: ICON.prepoznavanje },
-  { href: "/trgovina", label: "Web Shop", icon: ICON.trgovina },
-  { href: "/artikli", label: "Artikli", icon: ICON.artikli },
-  { href: "/objave", label: "Objave", icon: ICON.objave },
-  { href: "/poruke", label: "Poruke", icon: ICON.poruke },
-  { href: "/statistika", label: "Statistika", icon: ICON.statistika },
-  { href: "/postavke", label: "Postavke", icon: ICON.postavke },
+/**
+ * The menu, grouped by what a thing is for.
+ *
+ * It used to be flat and in the order the pages were built, which put Poruke
+ * ninth — the source of 61% of the last six months' orders (graver.elite 39%,
+ * daske_za_rezanje 19%, Messenger 3%) — three places below Web Shop, which is
+ * 4%. Prepoznavanje sat above both and is a backlog tool: extraction now runs
+ * when an order is created and when a thread becomes one.
+ *
+ * Headings only where a group needs naming. The first and last groups are
+ * obvious from their contents, and a label on every one would be four extra
+ * words of furniture.
+ */
+const GROUPS: { heading?: string; links: { href: string; label: string; icon: ReactNode }[] }[] = [
+  {
+    links: [
+      { href: "/nalozi", label: "Nalozi", icon: ICON.nalozi },
+      { href: "/nalozi/novi", label: "Novi nalog", icon: ICON.novi },
+      { href: "/poruke", label: "Poruke", icon: ICON.poruke },
+      { href: "/trgovina", label: "Web Shop", icon: ICON.trgovina },
+    ],
+  },
+  {
+    heading: "Sadržaj",
+    links: [
+      { href: "/objave", label: "Objave", icon: ICON.objave },
+      { href: "/artikli", label: "Artikli", icon: ICON.artikli },
+      { href: "/galerija", label: "Galerija", icon: ICON.galerija },
+    ],
+  },
+  {
+    heading: "Alati",
+    links: [
+      { href: "/kerf", label: "Kerf", icon: ICON.kerf },
+      { href: "/prepoznavanje", label: "Prepoznavanje", icon: ICON.prepoznavanje },
+    ],
+  },
+  {
+    links: [
+      { href: "/statistika", label: "Statistika", icon: ICON.statistika },
+      { href: "/postavke", label: "Postavke", icon: ICON.postavke },
+    ],
+  },
 ];
 
 function isActive(pathname: string, href: string) {
@@ -173,38 +204,47 @@ export function Sidebar({ name }: { name: string }) {
           <span className="font-semibold">Graver Elite</span>
         </div>
 
-        <nav className="flex flex-col gap-0.5 p-3">
-          {LINKS.map((link) => {
-            const active = isActive(pathname, link.href);
-            return (
-              <Link
-                key={link.href}
-                href={link.href}
-                aria-current={active ? "page" : undefined}
-                className={`flex items-center gap-2.5 rounded-md px-3 py-2 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-600 ${
-                  active
-                    ? "bg-brass-50 font-medium text-brass-800 dark:bg-stone-800 dark:text-brass-300"
-                    : "text-stone-600 hover:bg-stone-100 hover:text-stone-900 dark:text-stone-400 dark:hover:bg-stone-800 dark:hover:text-stone-100"
-                }`}
-              >
-                <svg
-                  width="16"
-                  height="16"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.7"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="shrink-0"
-                  aria-hidden
-                >
-                  {link.icon}
-                </svg>
-                {link.label}
-              </Link>
-            );
-          })}
+        <nav className="flex flex-col gap-4 p-3">
+          {GROUPS.map((group, index) => (
+            <div key={group.heading ?? `group-${index}`} className="flex flex-col gap-0.5">
+              {group.heading && (
+                <h2 className="px-3 pb-1 text-[11px] font-medium tracking-wide text-stone-400 uppercase dark:text-stone-500">
+                  {group.heading}
+                </h2>
+              )}
+              {group.links.map((link) => {
+                const active = isActive(pathname, link.href);
+                return (
+                  <Link
+                    key={link.href}
+                    href={link.href}
+                    aria-current={active ? "page" : undefined}
+                    className={`flex items-center gap-2.5 rounded-md px-3 py-2 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-600 ${
+                      active
+                        ? "bg-brass-50 font-medium text-brass-800 dark:bg-stone-800 dark:text-brass-300"
+                        : "text-stone-600 hover:bg-stone-100 hover:text-stone-900 dark:text-stone-400 dark:hover:bg-stone-800 dark:hover:text-stone-100"
+                    }`}
+                  >
+                    <svg
+                      width="16"
+                      height="16"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.7"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      className="shrink-0"
+                      aria-hidden
+                    >
+                      {link.icon}
+                    </svg>
+                    {link.label}
+                  </Link>
+                );
+              })}
+            </div>
+          ))}
         </nav>
 
         <div className="mt-auto flex flex-col gap-3 border-t border-stone-200 p-3 dark:border-stone-700">
