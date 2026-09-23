@@ -6,9 +6,10 @@ import { useCallback, useState } from "react";
 import { formatDateTime, timeAgo } from "@/lib/date";
 import type { IgAttachment } from "@/lib/instagram";
 import {
-  listThreads, orderFromThread, readThread,
-  type MessageView, type ThreadsState, type ThreadView,
+  listThreads, proposeOrder, readThread, saveOrder,
+  type MessageView, type OrderDraft, type ThreadsState, type ThreadView,
 } from "./actions";
+import { OrderDraftPane } from "./OrderDraftPane";
 
 const secondary =
   "rounded-md border border-stone-300 px-3 py-1.5 text-sm text-stone-700 hover:bg-stone-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-600 disabled:opacity-50 dark:border-stone-600 dark:text-stone-300 dark:hover:bg-stone-800";
@@ -39,6 +40,11 @@ export function Inbox({ initial }: { initial: ThreadsState }) {
   const [loading, setLoading] = useState(false);
   const [working, setWorking] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  /** The proposed order beside the thread it was read from, before any write. */
+  const [draft, setDraft] = useState<{ threadId: string; value: OrderDraft } | null>(null);
+  const [extracted, setExtracted] = useState(false);
+  /** Empty means every account; otherwise only that one's threads. */
+  const [accountFilter, setAccountFilter] = useState("");
 
   /**
    * Open a conversation at its newest message, the way every chat does.
@@ -56,8 +62,13 @@ export function Inbox({ initial }: { initial: ThreadsState }) {
     [openId],
   );
 
-  const threads = state.threads ?? [];
+  const allThreads = state.threads ?? [];
+  const accounts = [...new Set(allThreads.map((t) => t.account))];
+  const threads = accountFilter
+    ? allThreads.filter((t) => t.account === accountFilter)
+    : allThreads;
   const open = threads.find((t) => t.conversationId === openId) ?? null;
+  const openDraft = draft && open && draft.threadId === open.conversationId ? draft.value : null;
 
   async function select(thread: ThreadView) {
     setOpenId(thread.conversationId);
@@ -88,15 +99,35 @@ export function Inbox({ initial }: { initial: ThreadsState }) {
     setChecks((n) => n + 1);
   }
 
-  async function create(thread: ThreadView) {
+  async function propose(thread: ThreadView) {
     setWorking(true);
-    const result = await orderFromThread(thread.conversationId, thread.account);
+    setNote(null);
+    const result = await proposeOrder(thread.conversationId, thread.account);
+    setWorking(false);
+    if (result.error || !result.draft) {
+      setNote(result.error ?? "Prijedlog nije napravljen.");
+      return;
+    }
+    setDraft({ threadId: thread.conversationId, value: result.draft });
+    setExtracted(!result.draft.unread);
+  }
+
+  async function save(thread: ThreadView) {
+    if (!draft) return;
+    setWorking(true);
+    const result = await saveOrder({
+      conversationId: thread.conversationId,
+      accountUsername: thread.account,
+      draft: draft.value,
+      extracted,
+    });
     setWorking(false);
     if (result.error) {
       setNote(result.error);
       return;
     }
     setNote(null);
+    setDraft(null);
     const next = await listThreads();
     setState(next);
     setCache(next.messages ?? {});
@@ -156,6 +187,25 @@ export function Inbox({ initial }: { initial: ThreadsState }) {
           </span>{" "}
           bez naloga
         </span>
+        {accounts.length > 1 && (
+          <span className="flex overflow-hidden rounded-md border border-stone-300 dark:border-stone-600">
+            {["", ...accounts].map((name) => (
+              <button
+                key={name || "sve"}
+                type="button"
+                onClick={() => setAccountFilter(name)}
+                aria-pressed={accountFilter === name}
+                className={`px-2.5 py-1 text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-600 focus-visible:ring-inset ${
+                  accountFilter === name
+                    ? "bg-brass-600 font-medium text-white dark:bg-brass-400 dark:text-stone-900"
+                    : "bg-white text-stone-500 hover:bg-stone-50 dark:bg-stone-900 dark:text-stone-400 dark:hover:bg-stone-800"
+                }`}
+              >
+                {name || "Sve"}
+              </button>
+            ))}
+          </span>
+        )}
         <button type="button" onClick={refresh} disabled={loading} className={`${secondary} ml-auto`}>
           {loading ? "Osvježavam…" : "Osvježi"}
         </button>
@@ -169,11 +219,17 @@ export function Inbox({ initial }: { initial: ThreadsState }) {
 
       {/* One row on a phone, two columns from lg. The list keeps its own
           scroll so a long conversation cannot push it off the screen. */}
-      <div className="grid gap-3 lg:grid-cols-[minmax(240px,320px)_minmax(0,1fr)]">
+      <div
+        className={`grid gap-3 ${
+          openDraft
+            ? "lg:grid-cols-[minmax(0,1fr)_minmax(280px,340px)] xl:grid-cols-[minmax(220px,280px)_minmax(0,1fr)_minmax(300px,340px)]"
+            : "lg:grid-cols-[minmax(240px,320px)_minmax(0,1fr)]"
+        }`}
+      >
         <ul
           className={`max-h-[70vh] overflow-y-auto rounded-lg border border-stone-200 bg-white dark:border-stone-700 dark:bg-stone-900 ${
             picked ? "hidden lg:block" : ""
-          }`}
+          } ${openDraft ? "hidden xl:block" : ""}`}
         >
           {threads.map((thread) => {
             const active = thread.conversationId === openId;
@@ -254,11 +310,11 @@ export function Inbox({ initial }: { initial: ThreadsState }) {
                 ) : (
                   <button
                     type="button"
-                    onClick={() => create(open)}
-                    disabled={working || loading}
+                    onClick={() => propose(open)}
+                    disabled={working || loading || Boolean(openDraft)}
                     className={`${primary} ml-auto`}
                   >
-                    {working ? "Radim…" : "Napravi nalog"}
+                    {working && !openDraft ? "Čitam…" : "Pripremi nalog"}
                   </button>
                 )}
               </header>
@@ -308,6 +364,16 @@ export function Inbox({ initial }: { initial: ThreadsState }) {
             </>
           )}
         </section>
+
+        {openDraft && open && (
+          <OrderDraftPane
+            draft={openDraft}
+            saving={working}
+            onChange={(value) => setDraft({ threadId: open.conversationId, value })}
+            onSave={() => save(open)}
+            onCancel={() => setDraft(null)}
+          />
+        )}
       </div>
     </div>
   );

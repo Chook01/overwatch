@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { auth } from "@/auth";
-import { extractNote, ExtractError } from "@/lib/extract";
+import { extractNote } from "@/lib/extract";
 import {
   conversationMessages, IgError, listConversations, threadText,
   type IgAttachment,
@@ -12,6 +12,7 @@ import {
   linkedConversationIds, locationForAccount, putIgLink, readIgLinks,
 } from "@/lib/igLinks";
 import { createOrder, PbError } from "@/lib/pocketbase";
+import type { OrderLocation } from "@/lib/types";
 import { readSettings } from "@/lib/settings";
 import { totalFor } from "@/lib/proposals";
 
@@ -189,29 +190,43 @@ export async function readThread(
 
 export type CreateState = { orderId?: string; error?: string };
 
+export interface OrderDraft {
+  client: string;
+  customerName: string;
+  customerPhone: string;
+  customerAddress: string;
+  items: { product: string; size: string | null; quantity: number; unitPriceKm: number | null }[];
+  priceKm: number | null;
+  /** The transcript, which becomes the order's description. */
+  note: string;
+  location: OrderLocation;
+  /** What the model said about its own reading. */
+  confidence: "high" | "medium" | "low";
+  /** Values the model produced that are not in the transcript, and were dropped. */
+  discrepancies: string[];
+  /** True when the extractor could not run; the draft is then the bare thread. */
+  unread: boolean;
+}
+
+export type DraftState = { draft?: OrderDraft; error?: string };
+
 /**
- * Turn a thread into an order.
+ * Read a thread and propose an order from it. Writes nothing.
  *
- * The transcript becomes the description, because the phone app shows that
- * field and nothing else, and the extractor fills the structured columns from
- * the same text. Unlike the shop import, `extracted_at` is set: everything
- * beyond the transcript here was read by a model and should be reviewable as
- * such.
+ * Split from saving on purpose: the extractor is reading a conversation, not a
+ * form, and it is wrong often enough that creating the order straight from its
+ * answer means correcting records afterwards instead of a proposal before.
  */
-export async function orderFromThread(
+export async function proposeOrder(
   conversationId: string,
   accountUsername: string,
-): Promise<CreateState> {
+): Promise<DraftState> {
   const session = await auth();
   if (!session?.user) return { error: "Niste prijavljeni." };
 
   const settings = await readSettings();
   const account = (await readAccounts()).find((a) => a.username === accountUsername);
   if (!account) return { error: "Račun nije povezan." };
-
-  if ((await linkedConversationIds()).has(conversationId)) {
-    return { error: "Iz ovog razgovora je nalog već napravljen." };
-  }
 
   let note: string;
   let who = "";
@@ -225,54 +240,97 @@ export async function orderFromThread(
     return { error: error instanceof IgError ? error.message : "Razgovor nije dohvaćen." };
   }
 
-  const body = new FormData();
-  body.append("description", note);
-  body.append("status", "order");
-  body.append("location", locationForAccount(account.username));
-  body.append("trackingNumber", "");
-  body.append("createdBy", session.user.id);
+  const base: OrderDraft = {
+    client: who ? `@${who}` : "Instagram",
+    customerName: "",
+    customerPhone: "",
+    customerAddress: "",
+    items: [],
+    priceKm: null,
+    note,
+    location: locationForAccount(account.username),
+    confidence: "low",
+    discrepancies: [],
+    unread: false,
+  };
 
-  // The extractor is allowed to fail without taking the order with it: a
-  // thread saved as prose is still better than a thread retyped by hand.
-  let client = who ? `@${who}` : "Instagram";
   try {
     const result = await extractNote("", note, settings);
     const e = result.extraction;
-    if (e.customer.name) client = e.customer.name;
-    body.append("customer_name", e.customer.name ?? "");
-    body.append("customer_phone", e.customer.phone ?? "");
-    body.append(
-      "customer_address",
-      [e.customer.street, [e.customer.postcode, e.customer.city].filter(Boolean).join(" ")]
-        .filter(Boolean)
-        .join("\n"),
-    );
-    body.append("items", JSON.stringify(e.items));
-    const total = totalFor(e);
-    if (total !== null) body.append("price", String(total));
-    body.append("extracted_at", result.extractedAt);
-  } catch (error) {
-    if (error instanceof ExtractError) {
-      // Left unextracted rather than half-filled; the order still gets made.
-    }
+    return {
+      draft: {
+        ...base,
+        client: e.customer.name || base.client,
+        customerName: e.customer.name ?? "",
+        customerPhone: e.customer.phone ?? "",
+        customerAddress: [
+          e.customer.street,
+          [e.customer.postcode, e.customer.city].filter(Boolean).join(" "),
+        ]
+          .filter(Boolean)
+          .join("\n"),
+        items: e.items,
+        priceKm: totalFor(e),
+        confidence: e.confidence,
+        discrepancies: result.discrepancies.map((d) => `${d.field}: ${d.value}`),
+      },
+    };
+  } catch {
+    // The thread still makes an order; it just arrives unread, and the screen
+    // says so rather than presenting empty fields as a confident reading.
+    return { draft: { ...base, unread: true } };
+  }
+}
+
+/**
+ * Create the order from the draft as it stands on screen.
+ *
+ * `extracted_at` is set only when the extractor actually ran. A draft the
+ * operator typed themselves is not a machine reading and should not appear in
+ * the review queue as one.
+ */
+export async function saveOrder(input: {
+  conversationId: string;
+  accountUsername: string;
+  draft: OrderDraft;
+  extracted: boolean;
+}): Promise<CreateState> {
+  const session = await auth();
+  if (!session?.user) return { error: "Niste prijavljeni." };
+
+  if ((await linkedConversationIds()).has(input.conversationId)) {
+    return { error: "Iz ovog razgovora je nalog već napravljen." };
   }
 
-  body.append("client", client);
+  const { draft } = input;
+  const body = new FormData();
+  body.append("client", draft.client.trim() || "Instagram");
+  body.append("description", draft.note);
+  body.append("status", "order");
+  body.append("location", draft.location);
+  body.append("trackingNumber", "");
+  body.append("createdBy", session.user.id);
+  body.append("customer_name", draft.customerName.trim());
+  body.append("customer_phone", draft.customerPhone.trim());
+  body.append("customer_address", draft.customerAddress.trim());
+  body.append("items", JSON.stringify(draft.items.filter((i) => i.product.trim())));
+  if (draft.priceKm !== null && Number.isFinite(draft.priceKm)) {
+    body.append("price", String(draft.priceKm));
+  }
+  if (input.extracted) body.append("extracted_at", new Date().toISOString());
 
   try {
     const saved = await createOrder(body, session.user.pbToken);
     await putIgLink({
-      conversationId,
+      conversationId: input.conversationId,
       orderId: saved.id,
-      username: who,
+      username: draft.client,
       importedAt: new Date().toISOString(),
     });
     revalidatePath("/poruke");
     revalidatePath("/nalozi");
     return { orderId: saved.id };
   } catch (error) {
-    return {
-      error: error instanceof PbError ? error.message : "Nalog nije spremljen.",
-    };
+    return { error: error instanceof PbError ? error.message : "Nalog nije spremljen." };
   }
 }
