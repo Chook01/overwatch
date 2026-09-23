@@ -1,4 +1,3 @@
-import { POSTS_SCHEMA } from "@/lib/generatedPosts";
 import { ASPECTS } from "@/lib/post";
 import { readSettings } from "@/lib/settings";
 import { listSavedPosts } from "./actions";
@@ -15,8 +14,7 @@ export default async function ObjavePage() {
   if (!settings.visionModel) missing.push("slikovni model");
 
   // Read here rather than from the browser, so the gallery has its first page
-  // before it paints and the missing-collection notice is on screen straight
-  // away instead of after a save fails.
+  // before it paints — including the posts made before this app existed.
   const saved = await listSavedPosts(1);
 
   return (
@@ -32,8 +30,6 @@ export default async function ObjavePage() {
       <ObjaveTabs
         ready={missing.length === 0 ? { ok: true } : { ok: false, missing }}
         aspectLabel={ASPECTS[settings.postAspect].label}
-        schemaJson={JSON.stringify(POSTS_SCHEMA, null, 2)}
-        collectionReady={!saved.needsSetup}
         savedInitial={saved}
       />
     </div>

@@ -1,34 +1,36 @@
 /**
- * Saved posts: the shape of the record, and the rules about it.
+ * Saved posts, in the `generated` collection that already holds them.
  *
- * Free of any PocketBase import, like `rawImages`. Reading and writing live in
- * `pocketbase.ts`; what is here is what can be reasoned about — and tested —
- * without a server.
+ * That collection predates this app — 114 records written by an earlier pass
+ * at the same idea — and it has exactly two fields of its own: the image, and
+ * a `description` carrying the caption with its hashtags on the end. Writing
+ * in that shape means the gallery shows the old posts beside the new ones and
+ * nobody has to create anything in PocketBase.
  *
- * The collection itself is never created from this app. PocketBase only lets a
- * superuser add one, and that password is not something this app should hold,
- * so the screen shows the definition and the setup steps instead.
+ * The cost is that there is nowhere to put alt text, the models used, or the
+ * dimensions. Those are shown when a post is made and not kept. Adding fields
+ * to the collection would need a superuser, which is not a password this app
+ * should hold.
+ *
+ * Free of any PocketBase import, like `rawImages`: reading and writing live in
+ * `pocketbase.ts`, and what is here is what can be tested without a server.
  */
 
-export const POSTS_COLLECTION = "generated_posts";
+export const POSTS_COLLECTION = "generated";
 
 export interface GeneratedPost {
   id: string;
   collectionId: string;
   image: string;
+  /** The caption, with any trailing hashtags already split off. */
   caption: string;
   hashtags: string[];
-  altText: string;
-  sourceImage: string;
-  aspect: string;
-  imageModel: string;
-  captionModel: string;
-  width: number;
-  height: number;
+  /** Exactly what is stored, for copying in one piece. */
+  description: string;
   created: string;
 }
 
-/** Thrown when the collection has not been made yet, so the UI can say so. */
+/** Thrown when the collection is absent, so the UI can say which one. */
 export class MissingCollection extends Error {
   constructor() {
     super(`Zbirka ${POSTS_COLLECTION} ne postoji.`);
@@ -39,109 +41,43 @@ export class MissingCollection extends Error {
 /**
  * Tell "there is no such collection" apart from "there is no such record".
  *
- * PocketBase answers 404 to both, and only the first is a setup step. They are
- * separated by the message text, which is brittle enough to be worth a test:
- * the real replies are "Missing collection context." and "The requested
- * resource wasn\'t found."
+ * PocketBase answers 404 to both. They are separated by the message text,
+ * which is brittle enough to be worth a test: the real replies are "Missing
+ * collection context." and "The requested resource wasn\'t found."
  */
 export function isMissingCollection(status: number, message: string): boolean {
   return status === 404 && /collection/i.test(message);
 }
 
 /**
- * A record as PocketBase returns it.
+ * Strip the throat-clearing an image model sometimes puts before a caption.
  *
- * `hashtags` is a json field, which arrives parsed — but the same column
- * written by hand, or by an older client, can be a string.
+ * Ten of the 114 stored descriptions open with "Here is the professional
+ * product image for…", and some carry a "**Instagram Caption:**" heading in
+ * the middle. That is the model narrating, not the caption, and pasting it
+ * into Instagram would be somebody\'s bad day. Removed on read rather than on
+ * write, so the stored records are left exactly as they are.
  */
-export function toGeneratedPost(raw: Record<string, unknown>): GeneratedPost {
-  let hashtags = raw.hashtags;
-  if (typeof hashtags === "string") {
-    try {
-      hashtags = JSON.parse(hashtags);
-    } catch {
-      hashtags = [];
+export function cleanDescription(text: string): string {
+  let out = text.replace(/\r\n/g, "\n").trim();
+
+  // A heading marking where the caption really starts wins over everything
+  // before it.
+  const heading = out.match(/^[\s\S]*?\*{0,2}Instagram Caption:?\*{0,2}\s*\n?/i);
+  if (heading) out = out.slice(heading[0].length).trim();
+  else {
+    // Otherwise drop a leading sentence that is the model talking about what
+    // it just made. Only the first paragraph, and only when it says so.
+    const [first, ...rest] = out.split(/\n{2,}/);
+    if (rest.length > 0 && /^(here is|here\u2019s|here's|sure|certainly)\b/i.test(first)) {
+      out = rest.join("\n\n").trim();
     }
   }
 
-  return {
-    id: String(raw.id ?? ""),
-    collectionId: String(raw.collectionId ?? ""),
-    image: String(raw.image ?? ""),
-    caption: String(raw.caption ?? ""),
-    hashtags: Array.isArray(hashtags) ? hashtags.map(String) : [],
-    altText: String(raw.alt_text ?? ""),
-    sourceImage: String(raw.source_image ?? ""),
-    aspect: String(raw.aspect ?? ""),
-    imageModel: String(raw.image_model ?? ""),
-    captionModel: String(raw.caption_model ?? ""),
-    width: Number(raw.width) || 0,
-    height: Number(raw.height) || 0,
-    created: String(raw.created ?? ""),
-  };
-}
+  // A leading "# " is a markdown heading the model left behind, not a tag:
+  // a real hashtag has no space after the hash. Instagram renders no markdown,
+  // so pasting it would show the hash.
+  out = out.replace(/^#{1,6}[ \t]+/gm, "");
 
-export interface SavePostInput {
-  bytes: Uint8Array;
-  mime: string;
-  filename: string;
-  caption: string;
-  hashtags: string[];
-  altText: string;
-  sourceImage: string;
-  aspect: string;
-  imageModel: string;
-  captionModel: string;
-  width: number;
-  height: number;
+  return out;
 }
-
-export interface PostPage {
-  items: GeneratedPost[];
-  page: number;
-  totalPages: number;
-  totalItems: number;
-}
-
-/**
- * The collection definition, shown on screen when it is missing.
- *
- * Offered as an import because typing ten field names by hand invites a typo
- * that fails later and looks like a bug in the app. The panel also writes the
- * fields out longhand, because this format belongs to a particular PocketBase
- * version and could not be tried from here — creating a collection needs the
- * superuser password.
- */
-export const POSTS_SCHEMA = [
-  {
-    name: POSTS_COLLECTION,
-    type: "base",
-    // Read is open, matching the rest of this instance, so an <img> can load
-    // the file without a per-file token. These are pictures made for a public
-    // Instagram feed; nothing private is exposed by it.
-    listRule: "",
-    viewRule: "",
-    createRule: '@request.auth.id != ""',
-    updateRule: '@request.auth.id != ""',
-    deleteRule: '@request.auth.id != ""',
-    fields: [
-      {
-        name: "image", type: "file", required: true, maxSelect: 1,
-        maxSize: 10485760,
-        mimeTypes: ["image/jpeg", "image/png", "image/webp"],
-        thumbs: ["400x0", "900x0"],
-      },
-      { name: "caption", type: "text", max: 4000 },
-      { name: "hashtags", type: "json", maxSize: 5000 },
-      { name: "alt_text", type: "text", max: 1000 },
-      { name: "source_image", type: "text", max: 50 },
-      { name: "aspect", type: "text", max: 10 },
-      { name: "image_model", type: "text", max: 120 },
-      { name: "caption_model", type: "text", max: 120 },
-      { name: "width", type: "number" },
-      { name: "height", type: "number" },
-      { name: "created", type: "autodate", onCreate: true, onUpdate: false },
-      { name: "updated", type: "autodate", onCreate: true, onUpdate: true },
-    ],
-  },
-];

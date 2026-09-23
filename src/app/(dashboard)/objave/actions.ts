@@ -6,7 +6,7 @@ import {
 } from "@/lib/pocketbase";
 import { MissingCollection, type GeneratedPost } from "@/lib/generatedPosts";
 import {
-  formatHashtags, generatePostImage, imageSize, instagramWouldCrop, PostError,
+  formatHashtags, generatePostImage, instagramWouldCrop, PostError,
   ratioDrift, writeCaption, type AspectName,
 } from "@/lib/post";
 import { markUsed, usedIds } from "@/lib/postLog";
@@ -183,11 +183,8 @@ export interface SavedPostView {
   thumb: string;
   caption: string;
   hashtags: string[];
-  altText: string;
-  aspect: string;
-  imageModel: string;
-  width: number;
-  height: number;
+  /** Caption and tags in one piece, which is what gets pasted. */
+  description: string;
   created: string;
 }
 
@@ -196,8 +193,8 @@ export type SavedListState = {
   page?: number;
   totalPages?: number;
   totalItems?: number;
-  /** The collection has not been created yet; the screen explains how. */
-  needsSetup?: boolean;
+  /** The collection is absent; the screen says which one rather than guessing. */
+  missingCollection?: boolean;
   error?: string;
 };
 
@@ -208,11 +205,7 @@ function toView(post: GeneratedPost): SavedPostView {
     thumb: postImageUrl(post, "400x0"),
     caption: post.caption,
     hashtags: post.hashtags,
-    altText: post.altText,
-    aspect: post.aspect,
-    imageModel: post.imageModel,
-    width: post.width,
-    height: post.height,
+    description: post.description,
     created: post.created,
   };
 }
@@ -230,32 +223,25 @@ export async function listSavedPosts(page = 1): Promise<SavedListState> {
       totalItems: result.totalItems,
     };
   } catch (error) {
-    if (error instanceof MissingCollection) return { needsSetup: true };
-    return {
-      error: error instanceof Error ? error.message : "Dohvat nije uspio.",
-    };
+    if (error instanceof MissingCollection) return { missingCollection: true };
+    return { error: error instanceof Error ? error.message : "Dohvat nije uspio." };
   }
 }
 
-export type SaveState = { ok?: string; id?: string; needsSetup?: boolean; error?: string };
+export type SaveState = { ok?: string; id?: string; missingCollection?: boolean; error?: string };
 
 /**
- * Put a generated post into PocketBase.
+ * Put a generated post into the `generated` collection.
  *
  * The image comes back from the browser as the data URL it was rendered from,
  * because that is the only copy — the generator's answer was never written to
- * disk. The caption travels as edited rather than as proposed: what is saved
- * should be what the operator approved.
+ * disk. The description goes up as edited rather than as proposed: what is
+ * kept should be what was approved, and it is stored in one piece because
+ * that is the shape the collection has and the shape Instagram wants.
  */
 export async function savePostToPocketBase(input: {
   dataUrl: string;
-  caption: string;
-  hashtags: string[];
-  altText: string;
-  sourceImage: string;
-  aspect: AspectName;
-  imageModel: string;
-  captionModel: string;
+  description: string;
 }): Promise<SaveState> {
   const session = await auth();
   if (!session?.user) return { error: "Niste prijavljeni." };
@@ -268,7 +254,6 @@ export async function savePostToPocketBase(input: {
   const bytes = new Uint8Array(Buffer.from(input.dataUrl.slice(comma + 1), "base64"));
   if (bytes.length === 0) return { error: "Slika je prazna." };
 
-  const { width, height } = imageSize(bytes);
   const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
 
   try {
@@ -276,22 +261,14 @@ export async function savePostToPocketBase(input: {
       {
         bytes,
         mime: mime || "image/jpeg",
-        filename: `objava-${stamp}.${mime === "image/png" ? "png" : "jpg"}`,
-        caption: input.caption,
-        hashtags: input.hashtags,
-        altText: input.altText,
-        sourceImage: input.sourceImage,
-        aspect: input.aspect,
-        imageModel: input.imageModel,
-        captionModel: input.captionModel,
-        width,
-        height,
+        filename: `image_${stamp}.${mime === "image/png" ? "png" : "jpg"}`,
+        description: input.description,
       },
       session.user.pbToken,
     );
     return { ok: "Spremljeno u PocketBase.", id: saved.id };
   } catch (error) {
-    if (error instanceof MissingCollection) return { needsSetup: true };
+    if (error instanceof MissingCollection) return { missingCollection: true };
     return { error: error instanceof Error ? error.message : "Spremanje nije uspjelo." };
   }
 }

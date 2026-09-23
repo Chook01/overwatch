@@ -3,7 +3,6 @@
 import Image from "next/image";
 import { useState } from "react";
 import { formatDateTime } from "@/lib/date";
-import { SetupPanel } from "./SetupPanel";
 import {
   deleteSavedPost, listSavedPosts, type SavedListState, type SavedPostView,
 } from "./actions";
@@ -13,12 +12,7 @@ const card =
 const secondary =
   "rounded-md border border-stone-300 px-3 py-1.5 text-xs text-stone-700 hover:bg-stone-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-600 disabled:opacity-50 dark:border-stone-600 dark:text-stone-300 dark:hover:bg-stone-800";
 
-export function SavedPosts({
-  initial, schemaJson,
-}: {
-  initial: SavedListState;
-  schemaJson: string;
-}) {
+export function SavedPosts({ initial }: { initial: SavedListState }) {
   const [state, setState] = useState<SavedListState>(initial);
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<SavedPostView | null>(null);
@@ -46,18 +40,23 @@ export function SavedPosts({
   }
 
   async function copy(post: SavedPostView) {
-    const text = post.hashtags.length
-      ? `${post.caption}\n\n${post.hashtags.join(" ")}`
-      : post.caption;
+    // The stored text in one piece, which is what goes into Instagram —
+    // not the split the gallery renders.
     try {
-      await navigator.clipboard.writeText(text);
+      await navigator.clipboard.writeText(post.description);
       setNote("Opis kopiran.");
     } catch {
       setNote("Kopiranje nije uspjelo.");
     }
   }
 
-  if (state.needsSetup) return <SetupPanel schemaJson={schemaJson} />;
+  if (state.missingCollection) {
+    return (
+      <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+        Zbirka „generated” nije dostupna u PocketBaseu. Objave se spremaju u nju.
+      </p>
+    );
+  }
 
   if (state.error) {
     return (
@@ -111,7 +110,7 @@ export function SavedPosts({
               >
                 <Image
                   src={post.thumb}
-                  alt={post.altText || "Spremljena objava"}
+                  alt={post.caption ? `Objava: ${post.caption.slice(0, 80)}` : "Spremljena objava"}
                   width={400}
                   height={500}
                   className="h-44 w-full bg-stone-50 object-cover dark:bg-stone-950"
@@ -123,7 +122,7 @@ export function SavedPosts({
                   {post.caption || "—"}
                 </p>
                 <p className="mt-1.5 text-[11px] text-stone-400 dark:text-stone-500">
-                  {formatDateTime(post.created)} · {post.aspect}
+                  {formatDateTime(post.created)}
                 </p>
               </div>
             </li>
@@ -159,9 +158,9 @@ export function SavedPosts({
             <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
               <Image
                 src={open.url}
-                alt={open.altText || "Spremljena objava"}
-                width={open.width || 900}
-                height={open.height || 1125}
+                alt={open.caption ? `Objava: ${open.caption.slice(0, 80)}` : "Spremljena objava"}
+                width={900}
+                height={1125}
                 className="h-auto w-full rounded-md border border-stone-200 object-contain dark:border-stone-700"
                 unoptimized
               />
@@ -172,14 +171,8 @@ export function SavedPosts({
                     {open.hashtags.join(" ")}
                   </p>
                 )}
-                {open.altText && (
-                  <p className="text-xs text-stone-500 dark:text-stone-400">
-                    <span className="font-medium">Alt:</span> {open.altText}
-                  </p>
-                )}
                 <p className="text-xs text-stone-400 dark:text-stone-500">
-                  {formatDateTime(open.created)} · {open.aspect} ·{" "}
-                  {open.width}×{open.height} · {open.imageModel}
+                  {formatDateTime(open.created)}
                 </p>
 
                 <div className="mt-auto flex flex-wrap gap-2 pt-2">

@@ -2,8 +2,6 @@
 
 import Image from "next/image";
 import { useRef, useState } from "react";
-import { splitCaption } from "@/lib/post";
-import { SetupPanel } from "./SetupPanel";
 import {
   drawPhoto, makePost, savePostToPocketBase,
   type DrawnPhoto, type MadePost,
@@ -34,13 +32,10 @@ const frame =
   "h-72 w-full rounded-md border border-stone-200 bg-stone-50 object-contain sm:h-[26rem] dark:border-stone-700 dark:bg-stone-950";
 
 export function PostStudio({
-  ready, aspectLabel, schemaJson, collectionReady,
+  ready, aspectLabel,
 }: {
   ready: { ok: true } | { ok: false; missing: string[] };
   aspectLabel: string;
-  schemaJson: string;
-  /** False when the PocketBase collection has not been created yet. */
-  collectionReady: boolean;
 }) {
   const [photo, setPhoto] = useState<DrawnPhoto | null>(null);
   const [post, setPost] = useState<MadePost | null>(null);
@@ -49,7 +44,6 @@ export function PostStudio({
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [saved, setSaved] = useState<string | null>(null);
-  const [needsSetup, setNeedsSetup] = useState(!collectionReady);
   const skipped = useRef<string[]>([]);
 
   async function draw(skipCurrent: boolean) {
@@ -88,36 +82,29 @@ export function PostStudio({
    * Save the post as it stands on screen.
    *
    * The caption goes up as edited, not as proposed: what is kept should be
-   * what was approved. Hashtags are split back out of the text box so the
-   * stored record keeps them as a list, which is what the gallery renders.
+   * what was approved.
    */
   async function save() {
-    if (!post || !photo) return;
+    if (!post) return;
     setBusy("save");
     setError(null);
 
-    const { text, tags } = splitCaption(caption);
+    // Saved exactly as it reads on screen: the collection keeps caption and
+    // hashtags in one field, and that is also what gets pasted into Instagram.
     const result = await savePostToPocketBase({
       dataUrl: post.image.dataUrl,
-      caption: text,
-      hashtags: tags,
-      altText: post.altText,
-      sourceImage: photo.id,
-      aspect: post.aspect,
-      imageModel: post.image.model,
-      captionModel: post.captionModel,
+      description: caption,
     });
     setBusy(null);
 
-    if (result.needsSetup) {
-      setNeedsSetup(true);
+    if (result.missingCollection) {
+      setError("Zbirka „generated” nije dostupna u PocketBaseu.");
       return;
     }
     if (result.error || !result.ok) {
       setError(result.error ?? "Spremanje nije uspjelo.");
       return;
     }
-    setNeedsSetup(false);
     setSaved(result.ok);
   }
 
@@ -175,8 +162,6 @@ export function PostStudio({
 
   return (
     <div className="flex flex-col gap-4">
-      {needsSetup && <SetupPanel schemaJson={schemaJson} />}
-
       {blocked && (
         <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
           Prije korištenja treba postaviti: {ready.missing.join(", ")}. Otvorite

@@ -6,12 +6,10 @@ import { SavedPosts } from "./SavedPosts";
 import type { SavedListState } from "./actions";
 
 export function ObjaveTabs({
-  ready, aspectLabel, schemaJson, collectionReady, savedInitial,
+  ready, aspectLabel, savedInitial,
 }: {
   ready: { ok: true } | { ok: false; missing: string[] };
   aspectLabel: string;
-  schemaJson: string;
-  collectionReady: boolean;
   savedInitial: SavedListState;
 }) {
   const [tab, setTab] = useState<"nova" | "spremljeno">("nova");
@@ -47,15 +45,10 @@ export function ObjaveTabs({
       {/* Both stay mounted: switching to the gallery and back should not throw
           away a generated post that has not been saved yet. */}
       <div hidden={tab !== "nova"}>
-        <PostStudio
-          ready={ready}
-          aspectLabel={aspectLabel}
-          schemaJson={schemaJson}
-          collectionReady={collectionReady}
-        />
+        <PostStudio ready={ready} aspectLabel={aspectLabel} />
       </div>
       <div hidden={tab !== "spremljeno"}>
-        <SavedPosts initial={savedInitial} schemaJson={schemaJson} />
+        <SavedPosts initial={savedInitial} />
       </div>
     </div>
   );

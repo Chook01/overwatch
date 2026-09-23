@@ -1,7 +1,8 @@
 import {
-  isMissingCollection, MissingCollection, POSTS_COLLECTION, toGeneratedPost,
-  type GeneratedPost, type PostPage, type SavePostInput,
+  cleanDescription, isMissingCollection, MissingCollection, POSTS_COLLECTION,
+  type GeneratedPost,
 } from "./generatedPosts";
+import { splitCaption } from "./post";
 import type { RawImage } from "./rawImages";
 import type { Order, OrderItem, OrderLocation, OrderStatus, PbList, PbUser } from "./types";
 
@@ -381,6 +382,36 @@ export function postImageUrl(post: GeneratedPost, thumb?: string): string {
   return `${PB_URL}/api/files/${post.collectionId}/${post.id}/${post.image}${q}`;
 }
 
+/**
+ * A stored record, with its single description pulled apart for display.
+ *
+ * The collection keeps caption and hashtags in one field, which is what gets
+ * pasted into Instagram. The gallery wants them separately, so the split
+ * happens here on the way out and the stored text is left alone.
+ */
+function toGeneratedPost(raw: Record<string, unknown>): GeneratedPost {
+  const description = cleanDescription(String(raw.description ?? ""));
+  const { text, tags } = splitCaption(description);
+
+  return {
+    id: String(raw.id ?? ""),
+    collectionId: String(raw.collectionId ?? ""),
+    image: String(raw.image ?? ""),
+    caption: text,
+    hashtags: tags,
+    description,
+    created: String(raw.created ?? ""),
+  };
+}
+
+export interface SavePostInput {
+  bytes: Uint8Array;
+  mime: string;
+  filename: string;
+  /** Caption and hashtags as one block — the collection has one text field. */
+  description: string;
+}
+
 export async function savePost(
   input: SavePostInput,
   token?: string,
@@ -391,19 +422,16 @@ export async function savePost(
     new Blob([input.bytes as BlobPart], { type: input.mime }),
     input.filename,
   );
-  form.append("caption", input.caption);
-  // A PocketBase json field accepts a JSON string and stores it parsed, which
-  // is the only way FormData can carry an array.
-  form.append("hashtags", JSON.stringify(input.hashtags));
-  form.append("alt_text", input.altText);
-  form.append("source_image", input.sourceImage);
-  form.append("aspect", input.aspect);
-  form.append("image_model", input.imageModel);
-  form.append("caption_model", input.captionModel);
-  form.append("width", String(input.width));
-  form.append("height", String(input.height));
+  form.append("description", input.description);
 
   return toGeneratedPost(await posts("/records", { method: "POST", body: form, token }));
+}
+
+export interface PostPage {
+  items: GeneratedPost[];
+  page: number;
+  totalPages: number;
+  totalItems: number;
 }
 
 export async function listPosts(
