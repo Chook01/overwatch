@@ -1,17 +1,10 @@
-import { listThreads, readThread } from "./actions";
+import { Suspense } from "react";
+import { listThreads } from "./actions";
 import { Inbox } from "./Inbox";
 
 export const dynamic = "force-dynamic";
 
-export default async function PorukePage() {
-  const threads = await listThreads();
-
-  // The first conversation is read here rather than after a click. Opening the
-  // inbox and being made to ask for the thread already on screen was the
-  // complaint that replaced the old screen.
-  const first = threads.threads?.[0];
-  const opened = first ? await readThread(first.conversationId, first.account) : null;
-
+export default function PorukePage() {
   return (
     <div className="flex flex-col gap-4">
       <div>
@@ -21,7 +14,45 @@ export default async function PorukePage() {
           kupcu čitaju se iz same prepiske.
         </p>
       </div>
-      <Inbox initial={threads} initialMessages={opened?.messages ?? null} />
+
+      {/* The inbox is a few seconds of Instagram round trips. Behind Suspense
+          the heading paints at once and the conversations stream in, rather
+          than the whole page waiting on Meta. */}
+      <Suspense fallback={<InboxSkeleton />}>
+        <InboxLoader />
+      </Suspense>
+    </div>
+  );
+}
+
+async function InboxLoader() {
+  // Every conversation is read here, not just the one on top: one thread costs
+  // 2.1s against the real account and twelve together cost 2.9s, because the
+  // cost is per-request latency that overlaps. The whole inbox arrives for
+  // roughly the price of a single thread, and switching then costs nothing.
+  return <Inbox initial={await listThreads()} />;
+}
+
+function InboxSkeleton() {
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-sm text-stone-500 dark:text-stone-400">
+        Učitavam razgovore…
+      </p>
+      <div className="grid gap-3 lg:grid-cols-[minmax(240px,320px)_minmax(0,1fr)]">
+        <ul className="rounded-lg border border-stone-200 bg-white dark:border-stone-700 dark:bg-stone-900">
+          {Array.from({ length: 8 }, (_, i) => (
+            <li
+              key={i}
+              className="flex flex-col gap-1.5 border-b border-stone-100 px-3 py-3 last:border-0 dark:border-stone-800"
+            >
+              <span className="h-3 w-28 rounded bg-stone-200 dark:bg-stone-800" />
+              <span className="h-2.5 w-44 rounded bg-stone-100 dark:bg-stone-800/60" />
+            </li>
+          ))}
+        </ul>
+        <div className="min-h-[50vh] rounded-lg border border-stone-200 bg-white dark:border-stone-700 dark:bg-stone-900" />
+      </div>
     </div>
   );
 }

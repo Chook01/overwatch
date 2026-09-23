@@ -15,13 +15,7 @@ const secondary =
 const primary =
   "rounded-md bg-brass-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-brass-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-600 focus-visible:ring-offset-2 disabled:opacity-50 dark:bg-brass-400 dark:text-stone-900 dark:hover:bg-brass-300 dark:focus-visible:ring-offset-stone-950";
 
-export function Inbox({
-  initial, initialMessages,
-}: {
-  initial: ThreadsState;
-  /** The first thread, read on the server so the pane opens filled. */
-  initialMessages: MessageView[] | null;
-}) {
+export function Inbox({ initial }: { initial: ThreadsState }) {
   const [state, setState] = useState(initial);
   const [checks, setChecks] = useState(0);
   const [openId, setOpenId] = useState<string | null>(
@@ -31,23 +25,26 @@ export function Inbox({
   // real choice replaces the list on a phone; otherwise opening the page would
   // land straight in a conversation with no way back but the browser.
   const [picked, setPicked] = useState(false);
-  const [messages, setMessages] = useState<MessageView[] | null>(initialMessages);
+  /**
+   * Every thread's messages, held by conversation id.
+   *
+   * The server sends them all with the list, so switching is a lookup rather
+   * than a request. A thread that failed server-side is simply absent and is
+   * fetched on opening — the cache is a store of what is known, not a claim
+   * that everything is known.
+   */
+  const [cache, setCache] = useState<Record<string, MessageView[]>>(
+    initial.messages ?? {},
+  );
   const [loading, setLoading] = useState(false);
   const [working, setWorking] = useState(false);
   const [note, setNote] = useState<string | null>(null);
-
-  // The pane's contents belong to whichever thread was last loaded. Keeping
-  // that as state rather than deriving it means a stale conversation can be
-  // shown under a new name, so the loaded id is tracked alongside.
-  const [loadedId, setLoadedId] = useState<string | null>(
-    initialMessages ? (initial.threads?.[0]?.conversationId ?? null) : null,
-  );
 
   /**
    * Open a conversation at its newest message, the way every chat does.
    *
    * A callback ref rather than an effect: it runs when React attaches the
-   * element, and keying it on the loaded thread means it fires once per
+   * element, and keying it on the open thread means it fires once per
    * conversation instead of on every render — which would yank the view back
    * down while someone was scrolling up through the history.
    */
@@ -56,7 +53,7 @@ export function Inbox({
       if (el) el.scrollTop = el.scrollHeight;
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [loadedId],
+    [openId],
   );
 
   const threads = state.threads ?? [];
@@ -66,18 +63,18 @@ export function Inbox({
     setOpenId(thread.conversationId);
     setPicked(true);
     setNote(null);
-    if (thread.conversationId === loadedId) return;
+    // Already here: shown immediately, with no request and nothing to wait for.
+    if (cache[thread.conversationId]) return;
+
     setLoading(true);
     const result = await readThread(thread.conversationId, thread.account);
     setLoading(false);
     if (result.error || !result.messages) {
-      setMessages(null);
-      setLoadedId(thread.conversationId);
       setNote(result.error ?? "Razgovor nije dohvaćen.");
       return;
     }
-    setMessages(result.messages);
-    setLoadedId(thread.conversationId);
+    const messages = result.messages;
+    setCache((prev) => ({ ...prev, [thread.conversationId]: messages }));
   }
 
   async function refresh() {
@@ -85,6 +82,9 @@ export function Inbox({
     const next = await listThreads();
     setLoading(false);
     setState(next);
+    // Replaced rather than merged: a refresh is the point at which what is
+    // held should stop being older than what the list says.
+    setCache(next.messages ?? {});
     setChecks((n) => n + 1);
   }
 
@@ -97,7 +97,9 @@ export function Inbox({
       return;
     }
     setNote(null);
-    setState(await listThreads());
+    const next = await listThreads();
+    setState(next);
+    setCache(next.messages ?? {});
   }
 
   if (state.needsAccount) {
@@ -265,12 +267,8 @@ export function Inbox({
                 ref={scrollToLatest}
                 className="flex min-h-0 max-h-[60vh] flex-1 flex-col gap-2 overflow-y-auto p-3"
               >
-                {loading && loadedId !== open.conversationId ? (
-                  <p className="m-auto text-sm text-stone-400 dark:text-stone-500">
-                    Učitavam…
-                  </p>
-                ) : messages && loadedId === open.conversationId ? (
-                  messages.map((message) => (
+                {cache[open.conversationId] ? (
+                  cache[open.conversationId].map((message) => (
                     <div
                       key={message.id}
                       className={`max-w-[80%] rounded-lg px-3 py-2 text-sm leading-relaxed whitespace-pre-line ${
@@ -303,7 +301,7 @@ export function Inbox({
                   ))
                 ) : (
                   <p className="m-auto text-sm text-stone-400 dark:text-stone-500">
-                    Otvorite razgovor da se učita.
+                    {loading ? "Učitavam…" : "Razgovor nije dohvaćen."}
                   </p>
                 )}
               </div>
