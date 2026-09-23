@@ -10,7 +10,13 @@ const card =
 const primary =
   "rounded-md bg-brass-600 px-4 py-2 text-sm font-medium text-white hover:bg-brass-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-600 focus-visible:ring-offset-2 disabled:opacity-50 dark:bg-brass-400 dark:text-stone-900 dark:hover:bg-brass-300 dark:focus-visible:ring-offset-stone-950";
 
-export function ShelfTab({ initial }: { initial: ShelfState }) {
+export function ShelfTab({
+  initial, onUse,
+}: {
+  initial: ShelfState;
+  /** Take this photograph over to the post workspace. */
+  onUse: (image: ShelfImage, remaining: number, total: number) => void;
+}) {
   const [state, setState] = useState<ShelfState>(initial);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -146,6 +152,10 @@ export function ShelfTab({ initial }: { initial: ShelfState }) {
         </ul>
       )}
 
+      <p className="text-xs text-stone-500 dark:text-stone-400">
+        Kliknite fotografiju da od nje napravite objavu.
+      </p>
+
       {images.length === 0 ? (
         <p className={`${card} text-center text-sm text-stone-500 dark:text-stone-400`}>
           Zbirka je prazna.
@@ -157,16 +167,24 @@ export function ShelfTab({ initial }: { initial: ShelfState }) {
               key={image.id}
               className="group relative overflow-hidden rounded-lg border border-stone-200 bg-white dark:border-stone-700 dark:bg-stone-900"
             >
-              <Image
-                src={image.thumb}
-                alt=""
-                width={400}
-                height={400}
-                // Tells the optimiser which width to build; without it every
-                // tile pulls a full-size copy, and some of these are 3060px.
-                sizes="(min-width:1024px) 16vw, (min-width:640px) 25vw, 50vw"
-                className="h-32 w-full bg-stone-50 object-cover dark:bg-stone-950"
-              />
+              <button
+                type="button"
+                onClick={() => onUse(image, unused, images.length)}
+                title="Napravi objavu od ove fotografije"
+                className="block w-full focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-600 focus-visible:ring-inset"
+              >
+                <Image
+                  src={image.thumb}
+                  alt=""
+                  width={400}
+                  height={400}
+                  // Tells the optimiser which width to build; without it every
+                  // tile pulls a full-size copy, and some of these are 3060px.
+                  sizes="(min-width:1024px) 16vw, (min-width:640px) 25vw, 50vw"
+                  className="h-32 w-full bg-stone-50 object-cover dark:bg-stone-950"
+                />
+                <span className="sr-only">Napravi objavu od ove fotografije</span>
+              </button>
               <div className="flex items-center gap-2 p-2">
                 <span className="text-[11px] whitespace-nowrap text-stone-400 dark:text-stone-500">
                   {formatDate(image.created)}

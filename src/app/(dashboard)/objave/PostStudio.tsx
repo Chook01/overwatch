@@ -32,12 +32,20 @@ const frame =
   "h-72 w-full rounded-md border border-stone-200 bg-stone-50 object-contain sm:h-[26rem] dark:border-stone-700 dark:bg-stone-950";
 
 export function PostStudio({
-  ready, aspectLabel,
+  ready, aspectLabel, initialPhoto,
 }: {
   ready: { ok: true } | { ok: false; missing: string[] };
   aspectLabel: string;
+  /**
+   * A photograph chosen from the shelf rather than drawn at random.
+   *
+   * Arrives as the starting value and not as something to sync: the parent
+   * remounts this on a new choice, so there is no prop-to-state copying and no
+   * way for the screen to show one photograph while holding another.
+   */
+  initialPhoto?: DrawnPhoto | null;
 }) {
-  const [photo, setPhoto] = useState<DrawnPhoto | null>(null);
+  const [photo, setPhoto] = useState<DrawnPhoto | null>(initialPhoto ?? null);
   const [post, setPost] = useState<MadePost | null>(null);
   const [caption, setCaption] = useState("");
   const [busy, setBusy] = useState<"draw" | "make" | "save" | null>(null);

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { PostStudio } from "./PostStudio";
 import { SavedPosts } from "./SavedPosts";
 import { ShelfTab } from "./ShelfTab";
-import type { SavedListState, ShelfState } from "./actions";
+import type { DrawnPhoto, SavedListState, ShelfImage, ShelfState } from "./actions";
 
 export function ObjaveTabs({
   ready, aspectLabel, savedInitial, shelfInitial,
@@ -15,6 +15,20 @@ export function ObjaveTabs({
   shelfInitial: ShelfState;
 }) {
   const [tab, setTab] = useState<"nova" | "spremljeno" | "zbirka">("nova");
+  /** A photograph chosen from the shelf, instead of the random draw. */
+  const [chosen, setChosen] = useState<DrawnPhoto | null>(null);
+
+  function useFromShelf(image: ShelfImage, remaining: number, total: number) {
+    setChosen({
+      id: image.id,
+      url: image.url,
+      thumb: image.thumb,
+      remaining,
+      total,
+      cycled: false,
+    });
+    setTab("nova");
+  }
 
   return (
     <div className="flex flex-col gap-4">
@@ -48,13 +62,21 @@ export function ObjaveTabs({
       {/* Both stay mounted: switching to the gallery and back should not throw
           away a generated post that has not been saved yet. */}
       <div hidden={tab !== "nova"}>
-        <PostStudio ready={ready} aspectLabel={aspectLabel} />
+        {/* Keyed on the chosen photograph: a new choice remounts the
+            workspace, which is what picking a different picture means, and
+            saves syncing a prop into state. */}
+        <PostStudio
+          key={chosen?.id ?? "nasumicno"}
+          ready={ready}
+          aspectLabel={aspectLabel}
+          initialPhoto={chosen}
+        />
       </div>
       <div hidden={tab !== "spremljeno"}>
         <SavedPosts initial={savedInitial} />
       </div>
       <div hidden={tab !== "zbirka"}>
-        <ShelfTab initial={shelfInitial} />
+        <ShelfTab initial={shelfInitial} onUse={useFromShelf} />
       </div>
     </div>
   );
