@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatDateTime, timeAgo } from "@/lib/date";
-import type { IgAttachment } from "@/lib/instagram";
+import { transcript, type IgAttachment } from "@/lib/instagram";
 import {
   listThreads, pollThreads, proposeOrder, readThread, saveOrder,
   type MessageView, type OrderDraft, type ThreadsState, type ThreadView,
@@ -141,17 +141,53 @@ export function Inbox({ initial }: { initial: ThreadsState }) {
     setChecks((n) => n + 1);
   }
 
-  async function propose(thread: ThreadView) {
+  /**
+   * Open an empty order beside the thread, immediately.
+   *
+   * Built from the messages already on screen rather than fetched: the
+   * transcript is what the browser is rendering, so asking the server to read
+   * the conversation back would be two seconds spent being told what is
+   * already there.
+   */
+  function startDraft(thread: ThreadView) {
+    setNote(null);
+    setExtracted(false);
+    setDraft({
+      threadId: thread.key,
+      value: {
+        client: thread.who ? `@${thread.who}` : "Instagram",
+        customerName: "",
+        customerPhone: "",
+        customerAddress: "",
+        items: [],
+        priceKm: null,
+        note: transcript(cache[thread.key] ?? [], thread.who),
+        location: LOCATION_FOR[thread.account] ?? "unknown",
+        confidence: "low",
+        discrepancies: [],
+        unread: false,
+      },
+    });
+  }
+
+  /** Fill the open draft from the conversation, on request rather than by default. */
+  async function readWithAi(thread: ThreadView) {
     setWorking(true);
     setNote(null);
     const result = await proposeOrder(thread.conversationId, thread.account);
     setWorking(false);
-    if (result.error || !result.draft) {
-      setNote(result.error ?? "Prijedlog nije napravljen.");
+    if (!result.draft) {
+      setNote(result.error ?? "Prepoznavanje nije uspjelo.");
       return;
     }
-    setDraft({ threadId: thread.key, value: result.draft });
-    setExtracted(!result.draft.unread);
+    const filled = result.draft;
+    // The note is kept as it stands: it may have been edited by hand, and the
+    // extractor read the same conversation either way.
+    setDraft((prev) => ({
+      threadId: thread.key,
+      value: { ...filled, note: prev?.value.note ?? filled.note },
+    }));
+    setExtracted(!filled.unread);
   }
 
   async function save(thread: ThreadView) {
@@ -359,11 +395,11 @@ export function Inbox({ initial }: { initial: ThreadsState }) {
                 ) : (
                   <button
                     type="button"
-                    onClick={() => propose(open)}
-                    disabled={working || loading || Boolean(openDraft)}
+                    onClick={() => startDraft(open)}
+                    disabled={Boolean(openDraft)}
                     className={`${primary} ml-auto`}
                   >
-                    {working && !openDraft ? "Čitam…" : "Pripremi nalog"}
+                    Novi nalog
                   </button>
                 )}
               </header>
@@ -421,6 +457,7 @@ export function Inbox({ initial }: { initial: ThreadsState }) {
             onChange={(value) => setDraft({ threadId: open.key, value })}
             onSave={() => save(open)}
             onCancel={() => setDraft(null)}
+            onReadWithAi={() => readWithAi(open)}
           />
         )}
       </div>
@@ -478,3 +515,16 @@ function Attachment({ attachment }: { attachment: IgAttachment }) {
     </a>
   );
 }
+
+/**
+ * Which channel an account's orders belong to.
+ *
+ * Mirrors `locationForAccount` on the server, which cannot be imported here:
+ * it lives beside the file-backed link store and would pull `node:fs` into the
+ * browser bundle.
+ */
+const LOCATION_FOR: Record<string, OrderDraft["location"]> = {
+  "graver.elite": "graver_elite",
+  graver_elite: "graver_elite",
+  daske_za_rezanje: "daske_za_rezanje",
+};

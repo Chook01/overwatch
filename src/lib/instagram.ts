@@ -396,24 +396,41 @@ export async function conversationMessages(
 }
 
 /**
- * A thread as text for the extractor to read.
+ * A thread as text for the extractor to read, and as the order's description.
  *
  * Our own replies are kept rather than stripped, and labelled. They carry half
  * the agreement — a price quoted by the workshop and accepted with "moze"
  * appears nowhere else — and dropping them would lose it. Empty messages
  * (a photo with no caption) are marked rather than omitted, because a gap in
  * the conversation changes how the rest reads.
+ *
+ * Takes a plain `fromUs` flag so the browser can build the same text from the
+ * messages it already holds, without a round trip just to be told what it is
+ * already showing.
  */
+export function transcript(
+  lines: { text: string; fromUs: boolean }[],
+  theirName: string,
+): string {
+  return lines
+    .map((line) => {
+      const who = line.fromUs ? "Mi" : theirName || "Kupac";
+      return `${who}: ${line.text.trim() || "(slika ili privitak)"}`;
+    })
+    .join("\n");
+}
+
 export function threadText(
   messages: IgMessage[],
   selfId: string,
   theirName: string,
 ): string {
-  return messages
-    .map((m) => {
-      const who = m.fromId === selfId ? "Mi" : theirName || m.fromUsername || "Kupac";
-      const text = m.text.trim() || "(slika ili privitak)";
-      return `${who}: ${text}`;
-    })
-    .join("\n");
+  return transcript(
+    messages.map((m) => ({
+      text: m.text,
+      fromUs: m.fromId === selfId,
+      name: m.fromUsername,
+    })),
+    theirName,
+  );
 }
