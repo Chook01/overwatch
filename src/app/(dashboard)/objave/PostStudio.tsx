@@ -248,8 +248,8 @@ export function PostStudio({
                 alt="Izvorna fotografija"
                 width={700}
                 height={700}
+                sizes="(min-width:640px) 45vw, 92vw"
                 className={frame}
-                unoptimized
               />
             </figure>
 

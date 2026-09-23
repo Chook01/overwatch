@@ -343,6 +343,64 @@ export async function listRawImages(token?: string): Promise<RawImage[]> {
   return all;
 }
 
+/** What PocketBase will store as a photograph, and the ceiling on size. */
+export const RAW_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
+export const RAW_IMAGE_MAX_BYTES = 12 * 1024 * 1024;
+
+/**
+ * Thrown when PocketBase refuses the write because the collection is closed.
+ *
+ * `raw_images` ships with no create rule, which in PocketBase means superuser
+ * only. That is a setting rather than a fault, so the screen has to say which
+ * setting rather than reporting a failure.
+ */
+export class RawImagesReadOnly extends Error {
+  constructor() {
+    super("PocketBase dopušta pisanje u raw_images samo administratoru.");
+    this.name = "RawImagesReadOnly";
+  }
+}
+
+async function rawImages(
+  path: string,
+  init: RequestInit & { token?: string } = {},
+): Promise<Record<string, unknown>> {
+  const { token, ...rest } = init;
+  const res = await fetch(`${PB_URL}/api/collections/raw_images${path}`, {
+    ...rest,
+    headers: { ...(token ? { Authorization: token } : {}), ...rest.headers },
+    cache: "no-store",
+  });
+
+  const body = await res.json().catch(() => null);
+  if (!res.ok) {
+    const message = (body as { message?: string } | null)?.message ?? "";
+    if (res.status === 403) throw new RawImagesReadOnly();
+    throw new PbError(message || `PocketBase ${res.status}`, res.status, body);
+  }
+  return (body ?? {}) as Record<string, unknown>;
+}
+
+export async function uploadRawImage(
+  file: { bytes: Uint8Array; type: string; name: string },
+  token?: string,
+): Promise<RawImage> {
+  const form = new FormData();
+  form.append("image", new Blob([file.bytes as BlobPart], { type: file.type }), file.name);
+
+  const raw = await rawImages("/records", { method: "POST", body: form, token });
+  return {
+    id: String(raw.id ?? ""),
+    collectionId: String(raw.collectionId ?? ""),
+    image: String(raw.image ?? ""),
+    created: String(raw.created ?? ""),
+  };
+}
+
+export async function deleteRawImage(id: string, token?: string): Promise<void> {
+  await rawImages(`/records/${id}`, { method: "DELETE", token });
+}
+
 export function rawImageUrl(image: RawImage, thumb?: string): string {
   const q = thumb ? `?thumb=${thumb}` : "";
   return `${PB_URL}/api/files/${image.collectionId}/${image.id}/${image.image}${q}`;

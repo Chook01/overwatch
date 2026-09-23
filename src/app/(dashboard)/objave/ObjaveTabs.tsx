@@ -3,16 +3,18 @@
 import { useState } from "react";
 import { PostStudio } from "./PostStudio";
 import { SavedPosts } from "./SavedPosts";
-import type { SavedListState } from "./actions";
+import { ShelfTab } from "./ShelfTab";
+import type { SavedListState, ShelfState } from "./actions";
 
 export function ObjaveTabs({
-  ready, aspectLabel, savedInitial,
+  ready, aspectLabel, savedInitial, shelfInitial,
 }: {
   ready: { ok: true } | { ok: false; missing: string[] };
   aspectLabel: string;
   savedInitial: SavedListState;
+  shelfInitial: ShelfState;
 }) {
-  const [tab, setTab] = useState<"nova" | "spremljeno">("nova");
+  const [tab, setTab] = useState<"nova" | "spremljeno" | "zbirka">("nova");
 
   return (
     <div className="flex flex-col gap-4">
@@ -24,6 +26,7 @@ export function ObjaveTabs({
         {([
           ["nova", "Nova objava"],
           ["spremljeno", `Spremljeno${savedInitial.totalItems ? ` (${savedInitial.totalItems})` : ""}`],
+          ["zbirka", `Zbirka${shelfInitial.images?.length ? ` (${shelfInitial.images.length})` : ""}`],
         ] as const).map(([id, label]) => (
           <button
             key={id}
@@ -49,6 +52,9 @@ export function ObjaveTabs({
       </div>
       <div hidden={tab !== "spremljeno"}>
         <SavedPosts initial={savedInitial} />
+      </div>
+      <div hidden={tab !== "zbirka"}>
+        <ShelfTab initial={shelfInitial} />
       </div>
     </div>
   );

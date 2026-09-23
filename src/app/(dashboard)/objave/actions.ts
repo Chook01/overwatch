@@ -1,8 +1,12 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
+
 import { auth } from "@/auth";
 import {
-  deletePost, listPosts, listRawImages, postImageUrl, rawImageUrl, savePost,
+  deletePost, deleteRawImage, listPosts, listRawImages, postImageUrl,
+  RAW_IMAGE_MAX_BYTES, RAW_IMAGE_TYPES, RawImagesReadOnly, rawImageUrl,
+  savePost, uploadRawImage,
 } from "@/lib/pocketbase";
 import { MissingCollection, type GeneratedPost } from "@/lib/generatedPosts";
 import {
@@ -60,7 +64,10 @@ export async function drawPhoto(skip: string[] = []): Promise<DrawState> {
     photo: {
       id: pick.image.id,
       url: rawImageUrl(pick.image),
-      thumb: rawImageUrl(pick.image, "700x0"),
+      // No `thumb=`: PocketBase serves only the sizes a field defines, and
+      // asking for one it does not have returns the full file with no error.
+      // Next's optimiser resizes instead, as it does on Galerija.
+      thumb: rawImageUrl(pick.image),
       remaining: pick.remaining,
       total: shelf.length,
       cycled: pick.cycled,
@@ -202,7 +209,7 @@ function toView(post: GeneratedPost): SavedPostView {
   return {
     id: post.id,
     url: postImageUrl(post),
-    thumb: postImageUrl(post, "400x0"),
+    thumb: postImageUrl(post),
     caption: post.caption,
     hashtags: post.hashtags,
     description: post.description,
@@ -280,6 +287,122 @@ export async function deleteSavedPost(id: string): Promise<{ ok?: boolean; error
     await deletePost(id, session.user.pbToken);
     return { ok: true };
   } catch (error) {
+    return { error: error instanceof Error ? error.message : "Brisanje nije uspjelo." };
+  }
+}
+
+/* ------------------------------------------------- the raw_images shelf */
+
+export interface ShelfImage {
+  id: string;
+  thumb: string;
+  url: string;
+  created: string;
+  /** True once this photograph has been made into a post. */
+  used: boolean;
+}
+
+export type ShelfState = {
+  images?: ShelfImage[];
+  /** PocketBase will only let a superuser write to raw_images. */
+  readOnly?: boolean;
+  error?: string;
+};
+
+export async function listShelf(): Promise<ShelfState> {
+  const session = await auth();
+  if (!session?.user) return { error: "Niste prijavljeni." };
+
+  try {
+    const [shelf, used] = await Promise.all([
+      listRawImages(session.user.pbToken),
+      usedIds(),
+    ]);
+    return {
+      images: shelf.map((image) => ({
+        id: image.id,
+        thumb: rawImageUrl(image),
+        url: rawImageUrl(image),
+        created: image.created,
+        used: used.has(image.id),
+      })),
+    };
+  } catch (error) {
+    return {
+      error: error instanceof Error ? error.message : "Zbirka nije dostupna.",
+    };
+  }
+}
+
+export type UploadState = {
+  added?: number;
+  failed?: string[];
+  readOnly?: boolean;
+  error?: string;
+};
+
+/**
+ * Put photographs on the shelf.
+ *
+ * Uploaded one at a time rather than in one request: PocketBase takes one
+ * record per call, and a batch that failed halfway would leave the operator
+ * guessing which of the ten arrived. Each failure is named instead.
+ */
+export async function uploadToShelf(form: FormData): Promise<UploadState> {
+  const session = await auth();
+  if (!session?.user) return { error: "Niste prijavljeni." };
+
+  const files = form
+    .getAll("images")
+    .filter((f): f is File => f instanceof File && f.size > 0);
+  if (files.length === 0) return { error: "Nema odabranih datoteka." };
+
+  let added = 0;
+  const failed: string[] = [];
+
+  for (const file of files) {
+    if (!RAW_IMAGE_TYPES.includes(file.type.toLowerCase())) {
+      failed.push(`${file.name}: format ${file.type || "nepoznat"} nije podržan`);
+      continue;
+    }
+    if (file.size > RAW_IMAGE_MAX_BYTES) {
+      failed.push(
+        `${file.name}: ${(file.size / 1024 / 1024).toFixed(1)} MB, najviše ${RAW_IMAGE_MAX_BYTES / 1024 / 1024} MB`,
+      );
+      continue;
+    }
+
+    try {
+      await uploadRawImage(
+        {
+          bytes: new Uint8Array(await file.arrayBuffer()),
+          type: file.type,
+          name: file.name,
+        },
+        session.user.pbToken,
+      );
+      added++;
+    } catch (error) {
+      // A closed collection is a setting, not a per-file problem: the rest
+      // would fail the same way, so stop and say so once.
+      if (error instanceof RawImagesReadOnly) return { added, readOnly: true };
+      failed.push(`${file.name}: ${error instanceof Error ? error.message : "nije poslano"}`);
+    }
+  }
+
+  revalidatePath("/objave");
+  return { added, failed: failed.length > 0 ? failed : undefined };
+}
+
+export async function removeFromShelf(id: string): Promise<UploadState> {
+  const session = await auth();
+  if (!session?.user) return { error: "Niste prijavljeni." };
+  try {
+    await deleteRawImage(id, session.user.pbToken);
+    revalidatePath("/objave");
+    return { added: 0 };
+  } catch (error) {
+    if (error instanceof RawImagesReadOnly) return { readOnly: true };
     return { error: error instanceof Error ? error.message : "Brisanje nije uspjelo." };
   }
 }

@@ -113,8 +113,8 @@ export function SavedPosts({ initial }: { initial: SavedListState }) {
                   alt={post.caption ? `Objava: ${post.caption.slice(0, 80)}` : "Spremljena objava"}
                   width={400}
                   height={500}
+                  sizes="(min-width:1024px) 25vw, (min-width:640px) 33vw, 50vw"
                   className="h-44 w-full bg-stone-50 object-cover dark:bg-stone-950"
-                  unoptimized
                 />
               </button>
               <div className="p-2.5">
@@ -161,8 +161,8 @@ export function SavedPosts({ initial }: { initial: SavedListState }) {
                 alt={open.caption ? `Objava: ${open.caption.slice(0, 80)}` : "Spremljena objava"}
                 width={900}
                 height={1125}
+                sizes="(min-width:640px) 450px, 92vw"
                 className="h-auto w-full rounded-md border border-stone-200 object-contain dark:border-stone-700"
-                unoptimized
               />
               <div className="flex min-w-0 flex-col gap-3">
                 <p className="text-sm leading-relaxed whitespace-pre-line">{open.caption}</p>
