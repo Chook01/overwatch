@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { timeAgo } from "@/lib/date";
+import { formatDateTime, timeAgo } from "@/lib/date";
 import {
   listThreads, orderFromThread, readThread,
   type ThreadsState, type ThreadView,
@@ -20,11 +20,16 @@ export function MessagesScreen({ initial }: { initial: ThreadsState }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [open, setOpen] = useState<{ thread: ThreadView; text: string } | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const [checks, setChecks] = useState(0);
 
   async function refresh() {
     setBusy("refresh");
-    setState(await listThreads());
+    const next = await listThreads();
     setBusy(null);
+    setState(next);
+    // A check that finds nothing looks identical to one that never ran, which
+    // reads as a dead button. Say when it last ran, and how many times.
+    setChecks((n) => n + 1);
   }
 
   async function show(thread: ThreadView) {
@@ -74,9 +79,17 @@ export function MessagesScreen({ initial }: { initial: ThreadsState }) {
           Povezani alati</strong>, pa uključite{" "}
           <strong>Dopusti pristup porukama</strong>.
         </p>
-        <button type="button" onClick={refresh} disabled={busy !== null} className={`${secondary} mt-3`}>
-          {busy ? "Provjeravam…" : "Provjeri ponovno"}
-        </button>
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <button type="button" onClick={refresh} disabled={busy !== null} className={secondary}>
+            {busy ? "Provjeravam…" : "Provjeri ponovno"}
+          </button>
+          {checks > 0 && state.checkedAt && (
+            <span className="text-xs text-amber-900/80 dark:text-amber-300/80">
+              Provjereno u {formatDateTime(state.checkedAt)} — Instagram i dalje
+              ne vraća nijedan razgovor.
+            </span>
+          )}
+        </div>
       </section>
     );
   }

@@ -34,6 +34,8 @@ export type ThreadsState = {
    * symptom of "Allow access to messages" being off.
    */
   noAccess?: boolean;
+  /** When the check ran, so a repeat that finds nothing still shows it ran. */
+  checkedAt?: string;
   error?: string;
 };
 
@@ -76,8 +78,9 @@ export async function listThreads(): Promise<ThreadsState> {
   }
 
   threads.sort((a, b) => b.updatedTime.localeCompare(a.updatedTime));
-  if (threads.length === 0) return { noAccess: true, threads: [] };
-  return { threads };
+  const checkedAt = new Date().toISOString();
+  if (threads.length === 0) return { noAccess: true, threads: [], checkedAt };
+  return { threads, checkedAt };
 }
 
 export type ThreadState = {
