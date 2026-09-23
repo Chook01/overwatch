@@ -31,7 +31,15 @@ export function count(n: number, forms: Forms): string {
  * form, so normalise before parsing rather than trusting the runtime.
  */
 export function parsePb(value: string): Date {
-  return new Date(value.replace(" ", "T"));
+  return new Date(
+    value
+      .replace(" ", "T")
+      // Instagram stamps its times "2026-09-23T08:05:35+0000" — an offset with
+      // no colon, which ISO 8601 allows and several engines refuse. V8 copes,
+      // so this never showed on the server; Safari is the one that would have
+      // printed "—" on a phone.
+      .replace(/([+-]\d{2})(\d{2})$/, "$1:$2"),
+  );
 }
 
 /** "Upravo sada", "3 sata", "Jučer", "5 dana" — the mobile tracker's wording. */

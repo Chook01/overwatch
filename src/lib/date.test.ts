@@ -7,7 +7,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { recentlyChanged, plural, timeAgo } from "./date.ts";
+import { parsePb, recentlyChanged, plural, timeAgo } from "./date.ts";
 
 /** PocketBase's own format: a space where ISO wants a T. */
 const pb = (iso: string) => iso.replace("T", " ");
@@ -68,4 +68,18 @@ test("Croatian keeps its three plural forms", () => {
 
 test("timeAgo refuses a broken timestamp instead of printing NaN", () => {
   assert.equal(timeAgo("not a date"), "—");
+});
+
+test("an Instagram timestamp parses, colon in the offset or not", () => {
+  // The real form, copied from a conversation payload. Several engines refuse
+  // an offset without a colon, and the symptom is "—" where a time should be.
+  const withoutColon = parsePb("2026-09-23T08:05:35+0000");
+  assert.equal(withoutColon.toISOString(), "2026-09-23T08:05:35.000Z");
+  assert.equal(
+    parsePb("2026-09-23T08:05:35+02:00").toISOString(),
+    "2026-09-23T06:05:35.000Z",
+  );
+  // A negative offset, and PocketBase's own space-separated form, still work.
+  assert.equal(parsePb("2026-09-23T08:05:35-0300").toISOString(), "2026-09-23T11:05:35.000Z");
+  assert.equal(parsePb("2026-09-23 08:05:35.123Z").toISOString(), "2026-09-23T08:05:35.123Z");
 });
