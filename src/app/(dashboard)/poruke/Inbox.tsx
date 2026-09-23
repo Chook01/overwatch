@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { formatDateTime, timeAgo } from "@/lib/date";
 import { transcript, type IgAttachment } from "@/lib/instagram";
 import {
-  listThreads, pollThreads, proposeOrder, readThread, saveOrder,
+  listThreads, loadMessages, pollThreads, proposeOrder, readThread, saveOrder,
   type MessageView, type OrderDraft, type ThreadsState, type ThreadView,
 } from "./actions";
 import { OrderDraftPane } from "./OrderDraftPane";
@@ -86,6 +86,31 @@ export function Inbox({ initial }: { initial: ThreadsState }) {
     known.current = Object.fromEntries(allThreads.map((t) => [t.key, t.updatedTime]));
     busyRef.current = loading || working;
   });
+
+  /**
+   * Fill in the conversations the server did not preload.
+   *
+   * Runs once the inbox is already on screen, so ten seconds of Instagram
+   * latency happens while the list is being read rather than before it
+   * appears. Anything opened before its turn is fetched by `select`, which is
+   * why nothing here needs to block.
+   */
+  useEffect(() => {
+    let cancelled = false;
+    const missing = (initial.threads ?? [])
+      .filter((t) => !(initial.messages ?? {})[t.key])
+      .map((t) => ({ key: t.key, conversationId: t.conversationId, account: t.account }));
+    if (missing.length === 0) return;
+
+    loadMessages(missing).then((result) => {
+      if (cancelled || !result.messages) return;
+      // Merged under what is held: a thread opened while this was in flight
+      // has already been fetched, and that copy is the newer one.
+      setCache((prev) => ({ ...result.messages, ...prev }));
+    });
+
+    return () => { cancelled = true; };
+  }, [initial]);
 
   useEffect(() => {
     const tick = async () => {

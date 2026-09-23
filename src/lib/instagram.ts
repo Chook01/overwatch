@@ -325,9 +325,15 @@ export async function listConversations(
   // The last message comes back nested in the same request. One call for the
   // whole inbox is what lets the list show a preview per thread instead of
   // making someone open each one to find out what it says.
+  // The preview renders the last message's text and which side sent it, and
+  // nothing else — so nothing else is asked for. Attachments and shares on the
+  // nested message were being fetched for sixty threads and thrown away.
+  //
+  // The nested edge itself is what this call costs: measured across both
+  // accounts, 2.1s without a preview against 3.9s with one. The preview is
+  // what makes an inbox readable without opening every thread, so it stays.
   const fields =
-    "id,updated_time,participants," +
-    "messages.limit(1){id,created_time,from,message,attachments,shares,is_unsupported}";
+    "id,updated_time,participants,messages.limit(1){id,created_time,from,message}";
   const params = new URLSearchParams({
     fields,
     limit: String(Math.min(50, Math.max(1, limit))),

@@ -1,6 +1,6 @@
 import { ASPECTS } from "@/lib/post";
 import { readSettings } from "@/lib/settings";
-import { listSavedPosts, listShelf, publishTargets } from "./actions";
+import { listSavedPosts, listShelf } from "./actions";
 import { ObjaveTabs } from "./ObjaveTabs";
 
 export const dynamic = "force-dynamic";
@@ -15,11 +15,9 @@ export default async function ObjavePage() {
 
   // Read here rather than from the browser, so the gallery has its first page
   // before it paints — including the posts made before this app existed.
-  const [saved, shelf, targets] = await Promise.all([
-    listSavedPosts(1),
-    listShelf(),
-    publishTargets(),
-  ]);
+  // The publishing accounts are deliberately not read here: that is two calls
+  // to Instagram, and most visits to this page never publish anything.
+  const [saved, shelf] = await Promise.all([listSavedPosts(1), listShelf()]);
 
   return (
     <div className="flex flex-col gap-4">
@@ -36,7 +34,6 @@ export default async function ObjavePage() {
         aspectLabel={ASPECTS[settings.postAspect].label}
         savedInitial={saved}
         shelfInitial={shelf}
-        targets={targets.targets ?? []}
       />
     </div>
   );

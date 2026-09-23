@@ -1,9 +1,9 @@
 "use client";
 
 import Image from "next/image";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
-  drawPhoto, makePost, publishToInstagram, savePostToPocketBase,
+  drawPhoto, makePost, publishToInstagram, publishTargets, savePostToPocketBase,
   type DrawnPhoto, type MadePost, type PublishTarget,
 } from "./actions";
 
@@ -32,12 +32,10 @@ const frame =
   "h-72 w-full rounded-md border border-stone-200 bg-stone-50 object-contain sm:h-[26rem] dark:border-stone-700 dark:bg-stone-950";
 
 export function PostStudio({
-  ready, aspectLabel, initialPhoto, targets,
+  ready, aspectLabel, initialPhoto,
 }: {
   ready: { ok: true } | { ok: false; missing: string[] };
   aspectLabel: string;
-  /** Connected accounts that can be posted to, with their daily quota. */
-  targets: PublishTarget[];
   /**
    * A photograph chosen from the shelf rather than drawn at random.
    *
@@ -54,9 +52,30 @@ export function PostStudio({
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [saved, setSaved] = useState<string | null>(null);
-  const [target, setTarget] = useState(targets[0]?.username ?? "");
+  const [targets, setTargets] = useState<PublishTarget[] | null>(null);
+  const [target, setTarget] = useState("");
   const [published, setPublished] = useState<{ ok: string; permalink: string } | null>(null);
   const skipped = useRef<string[]>([]);
+
+  /**
+   * Read the connected accounts and their remaining quota.
+   *
+   * Deferred until a photograph is chosen rather than done with the page. It
+   * is two calls to Instagram — 387ms measured — and it was being spent on
+   * every visit to Objave, including the Spremljeno and Zbirka tabs where
+   * nothing can be published.
+   */
+  useEffect(() => {
+    if (!photo || targets !== null) return;
+    let cancelled = false;
+    publishTargets().then((result) => {
+      if (cancelled) return;
+      const list = result.targets ?? [];
+      setTargets(list);
+      setTarget((current) => current || list[0]?.username || "");
+    });
+    return () => { cancelled = true; };
+  }, [photo, targets]);
 
   async function draw(skipCurrent: boolean) {
     setBusy("draw");
@@ -269,7 +288,7 @@ export function PostStudio({
         </p>
       )}
 
-      {photo && targets.length > 0 && (
+      {photo && targets !== null && targets.length > 0 && (
         <section className={`${card} flex flex-wrap items-center gap-x-4 gap-y-3`}>
           <div>
             <div className={legend}>Objavi na</div>

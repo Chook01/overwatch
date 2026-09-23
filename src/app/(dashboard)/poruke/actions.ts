@@ -150,8 +150,54 @@ export async function listThreads(): Promise<ThreadsState> {
   const checkedAt = new Date().toISOString();
   if (threads.length === 0) return { noAccess: true, threads: [], checkedAt };
 
-  const messages = await readAllMessages(threads, accounts, settings);
+  // Only the top of the list is read here. Reading all sixty threads took ten
+  // seconds against the real accounts — Instagram latency, which no build
+  // changes — and nobody reads sixty conversations before the page appears.
+  // The rest are fetched in the background once the inbox is on screen.
+  const messages = await readAllMessages(threads.slice(0, PRELOAD), accounts, settings);
   return { threads, messages, checkedAt };
+}
+
+/** How many conversations are read before the page is handed over. */
+const PRELOAD = 8;
+
+/**
+ * Messages for named threads, for filling in behind the first screenful.
+ *
+ * Takes the threads rather than looking them up: the conversation lists were
+ * just fetched to draw the inbox, and asking for them again to answer a
+ * question the caller can already answer would undo what this exists to save.
+ */
+export async function loadMessages(
+  wanted: { key: string; conversationId: string; account: string }[],
+): Promise<{ messages?: Record<string, MessageView[]>; error?: string }> {
+  const session = await auth();
+  if (!session?.user) return { error: "Niste prijavljeni." };
+  if (wanted.length === 0) return { messages: {} };
+
+  const settings = await readSettings();
+  const accounts = await readAccounts();
+  const byUsername = new Map(accounts.map((a) => [a.username, a]));
+
+  const loaded = await Promise.all(
+    wanted.slice(0, 60).map(async (thread) => {
+      const account = byUsername.get(thread.account);
+      if (!account) return null;
+      try {
+        const messages = await conversationMessages(
+          thread.conversationId,
+          account.token,
+          settings,
+        );
+        return [thread.key, toMessageViews(messages, account.userId)] as const;
+      } catch {
+        // Left out rather than failing the batch; opening it asks again.
+        return null;
+      }
+    }),
+  );
+
+  return { messages: Object.fromEntries(loaded.filter((e) => e !== null)) };
 }
 
 /**
