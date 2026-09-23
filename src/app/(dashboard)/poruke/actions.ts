@@ -1,0 +1,199 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { auth } from "@/auth";
+import { extractNote, ExtractError } from "@/lib/extract";
+import {
+  conversationMessages, IgError, listConversations, threadText,
+} from "@/lib/instagram";
+import { readAccounts } from "@/lib/instagramAccounts";
+import {
+  linkedConversationIds, locationForAccount, putIgLink, readIgLinks,
+} from "@/lib/igLinks";
+import { createOrder, PbError } from "@/lib/pocketbase";
+import { readSettings } from "@/lib/settings";
+import { totalFor } from "@/lib/proposals";
+
+export interface ThreadView {
+  conversationId: string;
+  /** Which connected account the thread belongs to. */
+  account: string;
+  who: string;
+  updatedTime: string;
+  /** Already turned into an order. */
+  linked: boolean;
+  orderId?: string;
+}
+
+export type ThreadsState = {
+  threads?: ThreadView[];
+  /** No accounts connected yet. */
+  needsAccount?: boolean;
+  /**
+   * The API answered but every account reported no threads — the documented
+   * symptom of "Allow access to messages" being off.
+   */
+  noAccess?: boolean;
+  error?: string;
+};
+
+export async function listThreads(): Promise<ThreadsState> {
+  const session = await auth();
+  if (!session?.user) return { error: "Niste prijavljeni." };
+
+  const settings = await readSettings();
+  const accounts = await readAccounts();
+  if (accounts.length === 0) return { needsAccount: true };
+
+  const linked = await readIgLinks();
+  const threads: ThreadView[] = [];
+
+  for (const account of accounts) {
+    let conversations;
+    try {
+      conversations = await listConversations(account.token, account.userId, settings);
+    } catch (error) {
+      return {
+        error:
+          error instanceof IgError
+            ? `@${account.username}: ${error.message}`
+            : "Dohvat razgovora nije uspio.",
+      };
+    }
+
+    for (const conversation of conversations) {
+      const link = linked[conversation.id];
+      threads.push({
+        conversationId: conversation.id,
+        account: account.username,
+        who: conversation.others.map((p) => p.username).filter(Boolean).join(", ")
+          || "Nepoznat korisnik",
+        updatedTime: conversation.updatedTime,
+        linked: Boolean(link),
+        orderId: link?.orderId,
+      });
+    }
+  }
+
+  threads.sort((a, b) => b.updatedTime.localeCompare(a.updatedTime));
+  if (threads.length === 0) return { noAccess: true, threads: [] };
+  return { threads };
+}
+
+export type ThreadState = {
+  text?: string;
+  who?: string;
+  error?: string;
+};
+
+/** The transcript, for reading before anything is created from it. */
+export async function readThread(
+  conversationId: string,
+  accountUsername: string,
+): Promise<ThreadState> {
+  const session = await auth();
+  if (!session?.user) return { error: "Niste prijavljeni." };
+
+  const settings = await readSettings();
+  const account = (await readAccounts()).find((a) => a.username === accountUsername);
+  if (!account) return { error: "Račun nije povezan." };
+
+  try {
+    const messages = await conversationMessages(conversationId, account.token, settings);
+    const conversations = await listConversations(account.token, account.userId, settings, 50);
+    const who = conversations.find((c) => c.id === conversationId)?.others[0]?.username ?? "";
+    return { text: threadText(messages, account.userId, who), who };
+  } catch (error) {
+    return { error: error instanceof IgError ? error.message : "Razgovor nije dohvaćen." };
+  }
+}
+
+export type CreateState = { orderId?: string; error?: string };
+
+/**
+ * Turn a thread into an order.
+ *
+ * The transcript becomes the description, because the phone app shows that
+ * field and nothing else, and the extractor fills the structured columns from
+ * the same text. Unlike the shop import, `extracted_at` is set: everything
+ * beyond the transcript here was read by a model and should be reviewable as
+ * such.
+ */
+export async function orderFromThread(
+  conversationId: string,
+  accountUsername: string,
+): Promise<CreateState> {
+  const session = await auth();
+  if (!session?.user) return { error: "Niste prijavljeni." };
+
+  const settings = await readSettings();
+  const account = (await readAccounts()).find((a) => a.username === accountUsername);
+  if (!account) return { error: "Račun nije povezan." };
+
+  if ((await linkedConversationIds()).has(conversationId)) {
+    return { error: "Iz ovog razgovora je nalog već napravljen." };
+  }
+
+  let note: string;
+  let who = "";
+  try {
+    const messages = await conversationMessages(conversationId, account.token, settings);
+    if (messages.length === 0) return { error: "Razgovor je prazan." };
+    const conversations = await listConversations(account.token, account.userId, settings, 50);
+    who = conversations.find((c) => c.id === conversationId)?.others[0]?.username ?? "";
+    note = threadText(messages, account.userId, who);
+  } catch (error) {
+    return { error: error instanceof IgError ? error.message : "Razgovor nije dohvaćen." };
+  }
+
+  const body = new FormData();
+  body.append("description", note);
+  body.append("status", "order");
+  body.append("location", locationForAccount(account.username));
+  body.append("trackingNumber", "");
+  body.append("createdBy", session.user.id);
+
+  // The extractor is allowed to fail without taking the order with it: a
+  // thread saved as prose is still better than a thread retyped by hand.
+  let client = who ? `@${who}` : "Instagram";
+  try {
+    const result = await extractNote("", note, settings);
+    const e = result.extraction;
+    if (e.customer.name) client = e.customer.name;
+    body.append("customer_name", e.customer.name ?? "");
+    body.append("customer_phone", e.customer.phone ?? "");
+    body.append(
+      "customer_address",
+      [e.customer.street, [e.customer.postcode, e.customer.city].filter(Boolean).join(" ")]
+        .filter(Boolean)
+        .join("\n"),
+    );
+    body.append("items", JSON.stringify(e.items));
+    const total = totalFor(e);
+    if (total !== null) body.append("price", String(total));
+    body.append("extracted_at", result.extractedAt);
+  } catch (error) {
+    if (error instanceof ExtractError) {
+      // Left unextracted rather than half-filled; the order still gets made.
+    }
+  }
+
+  body.append("client", client);
+
+  try {
+    const saved = await createOrder(body, session.user.pbToken);
+    await putIgLink({
+      conversationId,
+      orderId: saved.id,
+      username: who,
+      importedAt: new Date().toISOString(),
+    });
+    revalidatePath("/poruke");
+    revalidatePath("/nalozi");
+    return { orderId: saved.id };
+  } catch (error) {
+    return {
+      error: error instanceof PbError ? error.message : "Nalog nije spremljen.",
+    };
+  }
+}

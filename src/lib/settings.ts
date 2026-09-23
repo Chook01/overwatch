@@ -191,8 +191,13 @@ const Settings = z.object({
    * Meta retires versions on a schedule, and the symptom is every call
    * failing at once — something an operator should be able to fix without a
    * deploy.
+   *
+   * v26.0 because that is what Meta itself used: asked on v23.0, it returned
+   * paging URLs pointing at v26.0. There is no way to ask from outside —
+   * graph.instagram.com validates the token before the version, so every
+   * version string, real or invented, answers with the same token error.
    */
-  igApiVersion: z.string().trim().default("v23.0"),
+  igApiVersion: z.string().trim().default("v26.0"),
 });
 
 export type Settings = z.infer<typeof Settings>;

@@ -33,7 +33,7 @@ const BASE = "https://graph.instagram.com";
 
 function versionOf(settings: Pick<Settings, "igApiVersion">): string {
   const v = settings.igApiVersion.trim();
-  return /^v\d+\.\d+$/.test(v) ? v : "v23.0";
+  return /^v\d+\.\d+$/.test(v) ? v : "v26.0";
 }
 
 async function ig<T>(url: string): Promise<T> {
@@ -176,4 +176,130 @@ export function shouldRefresh(
   // lands in when Meta would not say, and refreshing teaches us the date.
   if (left === null) return true;
   return left <= 10 && left > 0;
+}
+
+/* --------------------------------------------------------- conversations */
+
+export interface IgParticipant {
+  id: string;
+  username: string;
+}
+
+export interface IgConversation {
+  id: string;
+  updatedTime: string;
+  /** Everyone in the thread except us; usually exactly one person. */
+  others: IgParticipant[];
+}
+
+export interface IgMessage {
+  id: string;
+  createdTime: string;
+  fromId: string;
+  fromUsername: string;
+  text: string;
+}
+
+function participantsOf(raw: unknown): IgParticipant[] {
+  const data = (raw as { data?: unknown[] } | undefined)?.data;
+  if (!Array.isArray(data)) return [];
+  return data.map((p) => {
+    const row = (p ?? {}) as Record<string, unknown>;
+    return { id: String(row.id ?? ""), username: String(row.username ?? "") };
+  });
+}
+
+/**
+ * Threads for a connected account, newest activity first.
+ *
+ * An empty list with a paging cursor is the documented symptom of the account
+ * not having "Allow access to messages" switched on under Connected tools —
+ * the API answers 200 and says nothing, so the caller has to recognise it.
+ */
+export async function listConversations(
+  token: string,
+  selfId: string,
+  settings: Pick<Settings, "igApiVersion">,
+  limit = 25,
+): Promise<IgConversation[]> {
+  const params = new URLSearchParams({
+    fields: "id,updated_time,participants",
+    limit: String(Math.min(50, Math.max(1, limit))),
+    access_token: token,
+  });
+  const body = await ig<{ data?: unknown[] }>(
+    `${BASE}/${versionOf(settings)}/me/conversations?${params}`,
+  );
+
+  const rows = Array.isArray(body.data) ? body.data : [];
+  return rows.map((entry) => {
+    const row = (entry ?? {}) as Record<string, unknown>;
+    return {
+      id: String(row.id ?? ""),
+      updatedTime: String(row.updated_time ?? ""),
+      // Our own account is in `participants` too; a thread named after
+      // ourselves would be useless.
+      others: participantsOf(row.participants).filter((p) => p.id !== selfId),
+    };
+  });
+}
+
+/**
+ * The messages in one thread, oldest first.
+ *
+ * Asked for as a nested field rather than through `/messages`, which returns
+ * ids alone and would need one call per message to read any of them.
+ */
+export async function conversationMessages(
+  conversationId: string,
+  token: string,
+  settings: Pick<Settings, "igApiVersion">,
+  limit = 40,
+): Promise<IgMessage[]> {
+  const params = new URLSearchParams({
+    fields: `messages.limit(${Math.min(100, Math.max(1, limit))}){id,created_time,from,message}`,
+    access_token: token,
+  });
+  const body = await ig<{ messages?: { data?: unknown[] } }>(
+    `${BASE}/${versionOf(settings)}/${conversationId}?${params}`,
+  );
+
+  const rows = Array.isArray(body.messages?.data) ? body.messages!.data! : [];
+  const messages = rows.map((entry) => {
+    const row = (entry ?? {}) as Record<string, unknown>;
+    const from = (row.from ?? {}) as Record<string, unknown>;
+    return {
+      id: String(row.id ?? ""),
+      createdTime: String(row.created_time ?? ""),
+      fromId: String(from.id ?? ""),
+      fromUsername: String(from.username ?? ""),
+      text: String(row.message ?? ""),
+    };
+  });
+
+  // Meta returns newest first; a transcript reads the other way round.
+  return messages.reverse();
+}
+
+/**
+ * A thread as text for the extractor to read.
+ *
+ * Our own replies are kept rather than stripped, and labelled. They carry half
+ * the agreement — a price quoted by the workshop and accepted with "moze"
+ * appears nowhere else — and dropping them would lose it. Empty messages
+ * (a photo with no caption) are marked rather than omitted, because a gap in
+ * the conversation changes how the rest reads.
+ */
+export function threadText(
+  messages: IgMessage[],
+  selfId: string,
+  theirName: string,
+): string {
+  return messages
+    .map((m) => {
+      const who = m.fromId === selfId ? "Mi" : theirName || m.fromUsername || "Kupac";
+      const text = m.text.trim() || "(slika ili privitak)";
+      return `${who}: ${text}`;
+    })
+    .join("\n");
 }

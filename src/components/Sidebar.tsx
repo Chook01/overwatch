@@ -54,6 +54,12 @@ const ICON = {
       <path d="M8.5 8.5V6.6a3.5 3.5 0 0 1 7 0v1.9" />
     </>
   ),
+  // A speech bubble: the thread, not the notification.
+  poruke: (
+    <>
+      <path d="M20 12.5c0 3.6-3.6 6.5-8 6.5-.9 0-1.8-.12-2.6-.35L4.5 20.5l1.2-3.2C4.63 16.06 4 14.35 4 12.5 4 8.9 7.6 6 12 6s8 2.9 8 6.5Z" />
+    </>
+  ),
   // A price tag rather than a second bag: this makes what the shop sells,
   // while Web Shop handles what it has sold.
   artikli: (
@@ -94,6 +100,7 @@ const LINKS = [
   { href: "/trgovina", label: "Web Shop", icon: ICON.trgovina },
   { href: "/artikli", label: "Artikli", icon: ICON.artikli },
   { href: "/objave", label: "Objave", icon: ICON.objave },
+  { href: "/poruke", label: "Poruke", icon: ICON.poruke },
   { href: "/statistika", label: "Statistika", icon: ICON.statistika },
   { href: "/postavke", label: "Postavke", icon: ICON.postavke },
 ];

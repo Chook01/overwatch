@@ -10,7 +10,8 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { daysLeft, shouldRefresh } from "./instagram.ts";
+import { daysLeft, shouldRefresh, threadText } from "./instagram.ts";
+import { locationForAccount } from "./igLinks.ts";
 
 const NOW = Date.parse("2026-09-23T12:00:00.000Z");
 const inDays = (n: number) => new Date(NOW + n * 86_400_000).toISOString();
@@ -75,4 +76,58 @@ test("an unknown expiry is retried once the token is old enough", () => {
 
 test("a malformed connection date does not trigger a refresh", () => {
   assert.equal(shouldRefresh({ expiresAt: inDays(2), connectedAt: "" }, NOW), false);
+});
+
+test("a thread reads as a transcript with both sides labelled", () => {
+  // Our own replies are kept on purpose: half the agreement lives there. A
+  // price quoted by the workshop and accepted with "moze" appears nowhere
+  // else, and the extractor needs both halves to find it.
+  const text = threadText(
+    [
+      { id: "1", createdTime: "", fromId: "them", fromUsername: "ana", text: "Pozdrav, koliko košta daska?" },
+      { id: "2", createdTime: "", fromId: "us", fromUsername: "graver.elite", text: "45 KM" },
+      { id: "3", createdTime: "", fromId: "them", fromUsername: "ana", text: "Moze" },
+    ],
+    "us",
+    "ana",
+  );
+  assert.equal(text, "ana: Pozdrav, koliko košta daska?\nMi: 45 KM\nana: Moze");
+});
+
+test("an attachment with no caption is marked, not dropped", () => {
+  // A gap changes how the rest reads: "ovako" after a photo means nothing
+  // without knowing a photo was there.
+  const text = threadText(
+    [
+      { id: "1", createdTime: "", fromId: "them", fromUsername: "ana", text: "   " },
+      { id: "2", createdTime: "", fromId: "them", fromUsername: "ana", text: "ovako" },
+    ],
+    "us",
+    "ana",
+  );
+  assert.equal(text, "ana: (slika ili privitak)\nana: ovako");
+});
+
+test("a sender with no known name still gets a label", () => {
+  const text = threadText(
+    [{ id: "1", createdTime: "", fromId: "them", fromUsername: "", text: "bok" }],
+    "us",
+    "",
+  );
+  assert.equal(text, "Kupac: bok");
+});
+
+test("a thread knows which channel its order belongs to", () => {
+  // Typed by hand until now. Both spellings appear because the handle uses a
+  // dot and the tracker column uses an underscore.
+  assert.equal(locationForAccount("graver.elite"), "graver_elite");
+  assert.equal(locationForAccount("@Graver.Elite"), "graver_elite");
+  assert.equal(locationForAccount("daske_za_rezanje"), "daske_za_rezanje");
+});
+
+test("an account the tracker has no column for is not guessed into one", () => {
+  // Better an order marked unknown than one filed under the wrong channel,
+  // which is the number the statistics page reports on.
+  assert.equal(locationForAccount("some.other.shop"), "unknown");
+  assert.equal(locationForAccount(""), "unknown");
 });
