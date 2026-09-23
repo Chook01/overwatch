@@ -5,6 +5,7 @@ import { auth } from "@/auth";
 import { extractNote, ExtractError } from "@/lib/extract";
 import {
   conversationMessages, IgError, listConversations, threadText,
+  type IgAttachment,
 } from "@/lib/instagram";
 import { readAccounts } from "@/lib/instagramAccounts";
 import {
@@ -34,6 +35,7 @@ export interface MessageView {
   createdTime: string;
   text: string;
   fromUs: boolean;
+  attachments: IgAttachment[];
 }
 
 export type ThreadsState = {
@@ -123,6 +125,7 @@ export async function readThread(
         createdTime: m.createdTime,
         text: m.text,
         fromUs: m.fromId === account.userId,
+        attachments: m.attachments,
       })),
     };
   } catch (error) {

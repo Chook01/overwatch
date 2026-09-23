@@ -200,6 +200,97 @@ export interface IgMessage {
   fromId: string;
   fromUsername: string;
   text: string;
+  attachments: IgAttachment[];
+}
+
+/**
+ * A photograph, video, shared post or file hanging off a message.
+ *
+ * Only messages *received* carry these. Meta returns nothing for attachments
+ * on messages the business itself sent, so our own photographs stay
+ * unrenderable however they are asked for — the interface has to say so
+ * rather than show an empty frame.
+ *
+ * The urls are signed and expire, which decides how they are rendered: never
+ * through an image optimiser, because a cached copy outlives the signature
+ * and starts serving a 403 to everyone.
+ */
+export interface IgAttachment {
+  kind: "image" | "video" | "share" | "file";
+  /** What to show, or what to link to when there is nothing to show. */
+  url: string;
+  /** A still for a video, or the preview image of a shared post. */
+  previewUrl: string;
+  width: number;
+  height: number;
+}
+
+function attachmentsOf(raw: unknown, shares: unknown): IgAttachment[] {
+  const out: IgAttachment[] = [];
+
+  const rows = (raw as { data?: unknown[] } | undefined)?.data;
+  for (const entry of Array.isArray(rows) ? rows : []) {
+    const row = (entry ?? {}) as Record<string, unknown>;
+
+    const image = row.image_data as Record<string, unknown> | undefined;
+    if (image?.url) {
+      out.push({
+        kind: "image",
+        url: String(image.url),
+        previewUrl: String(image.preview_url ?? image.url),
+        width: Number(image.width) || 0,
+        height: Number(image.height) || 0,
+      });
+      continue;
+    }
+
+    const video = row.video_data as Record<string, unknown> | undefined;
+    if (video?.url) {
+      out.push({
+        kind: "video",
+        url: String(video.url),
+        previewUrl: String(video.preview_url ?? ""),
+        width: Number(video.width) || 0,
+        height: Number(video.height) || 0,
+      });
+      continue;
+    }
+
+    // A shared post arrives as a template carrying its own preview image.
+    const template = row.generic_template as Record<string, unknown> | undefined;
+    if (template?.media_url) {
+      out.push({
+        kind: "share",
+        url: String(template.url ?? template.media_url),
+        previewUrl: String(template.media_url),
+        width: 0,
+        height: 0,
+      });
+      continue;
+    }
+
+    if (row.file_url) {
+      out.push({
+        kind: "file",
+        url: String(row.file_url),
+        previewUrl: "",
+        width: 0,
+        height: 0,
+      });
+    }
+  }
+
+  // `shares` is its own field, not an attachment: a reel or post sent into the
+  // thread, which has a link but no picture of its own.
+  const shared = (shares as { data?: unknown[] } | undefined)?.data;
+  for (const entry of Array.isArray(shared) ? shared : []) {
+    const link = String(((entry ?? {}) as Record<string, unknown>).link ?? "");
+    if (link && !out.some((a) => a.url === link)) {
+      out.push({ kind: "share", url: link, previewUrl: "", width: 0, height: 0 });
+    }
+  }
+
+  return out;
 }
 
 function participantsOf(raw: unknown): IgParticipant[] {
@@ -264,6 +355,7 @@ function toMessage(entry: unknown): IgMessage {
     fromId: String(from.id ?? ""),
     fromUsername: String(from.username ?? ""),
     text: String(row.message ?? ""),
+    attachments: attachmentsOf(row.attachments, row.shares),
   };
 }
 
@@ -280,7 +372,9 @@ export async function conversationMessages(
   limit = 40,
 ): Promise<IgMessage[]> {
   const params = new URLSearchParams({
-    fields: `messages.limit(${Math.min(100, Math.max(1, limit))}){id,created_time,from,message}`,
+    fields:
+      `messages.limit(${Math.min(100, Math.max(1, limit))})` +
+      "{id,created_time,from,message,attachments,shares}",
     access_token: token,
   });
   const body = await ig<{ messages?: { data?: unknown[] } }>(

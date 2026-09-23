@@ -57,6 +57,13 @@ const nextConfig: NextConfig = {
     // the API really is local, so a deployed build never carries it.
     dangerouslyAllowLocalIP: isLocalPocketBase,
     remotePatterns: [
+      // Instagram serves message attachments from these two, on signed urls
+      // that expire. They are rendered `unoptimized`, so the optimiser never
+      // fetches them — a cached copy would outlive its signature and then 403
+      // for every later reader. Listed because next/image validates the host
+      // either way.
+      { protocol: "https", hostname: "lookaside.fbsbx.com" },
+      { protocol: "https", hostname: "**.fbcdn.net" },
       {
         protocol: pocketbase.protocol.replace(":", "") as "http" | "https",
         hostname: pocketbase.hostname,

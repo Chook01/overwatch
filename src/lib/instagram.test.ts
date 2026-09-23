@@ -84,9 +84,9 @@ test("a thread reads as a transcript with both sides labelled", () => {
   // else, and the extractor needs both halves to find it.
   const text = threadText(
     [
-      { id: "1", createdTime: "", fromId: "them", fromUsername: "ana", text: "Pozdrav, koliko košta daska?" },
-      { id: "2", createdTime: "", fromId: "us", fromUsername: "graver.elite", text: "45 KM" },
-      { id: "3", createdTime: "", fromId: "them", fromUsername: "ana", text: "Moze" },
+      { id: "1", createdTime: "", fromId: "them", fromUsername: "ana", text: "Pozdrav, koliko košta daska?", attachments: [] },
+      { id: "2", createdTime: "", fromId: "us", fromUsername: "graver.elite", text: "45 KM", attachments: [] },
+      { id: "3", createdTime: "", fromId: "them", fromUsername: "ana", text: "Moze", attachments: [] },
     ],
     "us",
     "ana",
@@ -99,8 +99,8 @@ test("an attachment with no caption is marked, not dropped", () => {
   // without knowing a photo was there.
   const text = threadText(
     [
-      { id: "1", createdTime: "", fromId: "them", fromUsername: "ana", text: "   " },
-      { id: "2", createdTime: "", fromId: "them", fromUsername: "ana", text: "ovako" },
+      { id: "1", createdTime: "", fromId: "them", fromUsername: "ana", text: "   ", attachments: [] },
+      { id: "2", createdTime: "", fromId: "them", fromUsername: "ana", text: "ovako", attachments: [] },
     ],
     "us",
     "ana",
@@ -110,7 +110,7 @@ test("an attachment with no caption is marked, not dropped", () => {
 
 test("a sender with no known name still gets a label", () => {
   const text = threadText(
-    [{ id: "1", createdTime: "", fromId: "them", fromUsername: "", text: "bok" }],
+    [{ id: "1", createdTime: "", fromId: "them", fromUsername: "", text: "bok", attachments: [] }],
     "us",
     "",
   );

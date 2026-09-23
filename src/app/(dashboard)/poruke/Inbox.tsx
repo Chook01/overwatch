@@ -1,8 +1,10 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useState } from "react";
 import { formatDateTime, timeAgo } from "@/lib/date";
+import type { IgAttachment } from "@/lib/instagram";
 import {
   listThreads, orderFromThread, readThread,
   type MessageView, type ThreadsState, type ThreadView,
@@ -278,8 +280,24 @@ export function Inbox({
                       }`}
                       title={formatDateTime(message.createdTime)}
                     >
-                      {message.text.trim() || (
-                        <span className="italic opacity-70">slika ili privitak</span>
+                      {message.text.trim() && <span>{message.text}</span>}
+                      {message.attachments.length > 0 && (
+                        <span
+                          className={`flex flex-wrap gap-1.5 ${
+                            message.text.trim() ? "mt-1.5" : ""
+                          }`}
+                        >
+                          {message.attachments.map((a, i) => (
+                            <Attachment key={`${message.id}-${i}`} attachment={a} />
+                          ))}
+                        </span>
+                      )}
+                      {!message.text.trim() && message.attachments.length === 0 && (
+                        <span className="italic opacity-70">
+                          {message.fromUs
+                            ? "slika — Instagram je ne daje za poslane poruke"
+                            : "prilog bez sadržaja"}
+                        </span>
                       )}
                     </div>
                   ))
@@ -294,5 +312,56 @@ export function Inbox({
         </section>
       </div>
     </div>
+  );
+}
+
+/**
+ * One attachment inside a bubble.
+ *
+ * Rendered unoptimised on purpose. These urls are signed and expire, so a
+ * cached or resized copy outlives its signature and then serves a 403 to
+ * everyone who opens the thread afterwards — the picture would work today and
+ * be broken next week, which is worse than not showing it.
+ */
+function Attachment({ attachment }: { attachment: IgAttachment }) {
+  // A shared reel has a link and no preview of its own. Falling back to that
+  // link as the image source renders the reel's HTML page into an <img>,
+  // which draws a broken frame — so a share without a picture becomes a link.
+  const src =
+    attachment.previewUrl || (attachment.kind === "image" ? attachment.url : "");
+
+  if ((attachment.kind === "image" || attachment.kind === "share") && src) {
+    return (
+      <a
+        href={attachment.url}
+        target="_blank"
+        rel="noreferrer"
+        className="block overflow-hidden rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+      >
+        <Image
+          src={src}
+          alt={attachment.kind === "share" ? "Podijeljena objava" : "Slika iz poruke"}
+          width={attachment.width || 400}
+          height={attachment.height || 400}
+          unoptimized
+          className="max-h-60 w-auto max-w-[220px] rounded-md object-cover"
+        />
+      </a>
+    );
+  }
+
+  const label =
+    attachment.kind === "video" ? "Video" :
+    attachment.kind === "share" ? "Podijeljena objava" : "Privitak";
+
+  return (
+    <a
+      href={attachment.url}
+      target="_blank"
+      rel="noreferrer"
+      className="inline-flex items-center gap-1.5 rounded-md bg-black/10 px-2 py-1 text-xs underline dark:bg-white/10"
+    >
+      {label}
+    </a>
   );
 }
