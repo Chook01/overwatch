@@ -4,6 +4,11 @@ import { revalidatePath } from "next/cache";
 
 import { auth } from "@/auth";
 import {
+  createMediaContainer, IgError, isPubliclyFetchable, publishingQuota,
+  publishMedia,
+} from "@/lib/instagram";
+import { readAccounts } from "@/lib/instagramAccounts";
+import {
   deletePost, deleteRawImage, listPosts, listRawImages, postImageUrl,
   RAW_IMAGE_MAX_BYTES, RAW_IMAGE_TYPES, RawImagesReadOnly, rawImageUrl,
   savePost, uploadRawImage,
@@ -405,4 +410,119 @@ export async function removeFromShelf(id: string): Promise<UploadState> {
     if (error instanceof RawImagesReadOnly) return { readOnly: true };
     return { error: error instanceof Error ? error.message : "Brisanje nije uspjelo." };
   }
+}
+
+/* ------------------------------------------------- publishing to Instagram */
+
+export interface PublishTarget {
+  username: string;
+  /** Posts already made in Meta's rolling 24-hour window. */
+  used: number;
+  limit: number;
+}
+
+export type PublishState = {
+  permalink?: string;
+  mediaId?: string;
+  ok?: string;
+  error?: string;
+};
+
+/**
+ * Put a picture on Instagram.
+ *
+ * Two steps because Meta makes it two: the picture is staged, which is where a
+ * url it cannot fetch is rejected, and only then published. A generated image
+ * exists solely in the browser until now, so it is written to PocketBase first
+ * — Instagram downloads the file itself and there is nothing to download
+ * otherwise.
+ *
+ * Nothing here runs without a person pressing the button. A post is public and
+ * cannot be taken back quietly.
+ */
+export async function publishToInstagram(input: {
+  accountUsername: string;
+  caption: string;
+  /** An image already in PocketBase, used as-is. */
+  imageUrl?: string;
+  /** A generated image, stored first so that it has a url at all. */
+  dataUrl?: string;
+}): Promise<PublishState> {
+  const session = await auth();
+  if (!session?.user) return { error: "Niste prijavljeni." };
+
+  const settings = await readSettings();
+  const account = (await readAccounts()).find((a) => a.username === input.accountUsername);
+  if (!account) return { error: "Račun nije povezan." };
+
+  let imageUrl = input.imageUrl ?? "";
+
+  if (!imageUrl && input.dataUrl) {
+    const saved = await savePostToPocketBase({
+      dataUrl: input.dataUrl,
+      description: input.caption,
+    });
+    if (saved.error || saved.missingCollection || !saved.id) {
+      return {
+        error:
+          saved.error ??
+          "Zbirka „generated” nije dostupna, a slika mora negdje postojati prije objave.",
+      };
+    }
+    const stored = (await listPosts(1, session.user.pbToken)).items.find(
+      (p) => p.id === saved.id,
+    );
+    if (!stored) return { error: "Spremljena slika nije pronađena." };
+    imageUrl = postImageUrl(stored);
+  }
+
+  if (!imageUrl) return { error: "Nema slike za objavu." };
+
+  if (!isPubliclyFetchable(imageUrl)) {
+    return {
+      error:
+        "Instagram sam preuzima sliku s adrese koju mu damo, a ova aplikacija " +
+        "trenutno koristi lokalni PocketBase koji Meta ne može dohvatiti. " +
+        "Objava radi kad NEXT_PUBLIC_PB_URL pokazuje na javni PocketBase.",
+    };
+  }
+
+  try {
+    const creationId = await createMediaContainer(
+      account.token,
+      settings,
+      imageUrl,
+      input.caption,
+    );
+    const published = await publishMedia(account.token, settings, creationId);
+    revalidatePath("/objave");
+    return {
+      ok: `Objavljeno na @${account.username}.`,
+      mediaId: published.mediaId,
+      permalink: published.permalink,
+    };
+  } catch (error) {
+    return { error: error instanceof IgError ? error.message : "Objava nije uspjela." };
+  }
+}
+
+/** Which accounts can be posted to, and how much of the daily quota is left. */
+export async function publishTargets(): Promise<{ targets?: PublishTarget[]; error?: string }> {
+  if (!(await auth())?.user) return { error: "Niste prijavljeni." };
+
+  const settings = await readSettings();
+  const accounts = await readAccounts();
+  if (accounts.length === 0) return { targets: [] };
+
+  const targets = await Promise.all(
+    accounts.map(async (account) => {
+      try {
+        const quota = await publishingQuota(account.token, settings);
+        return { username: account.username, used: quota.used, limit: quota.limit };
+      } catch {
+        return { username: account.username, used: 0, limit: 0 };
+      }
+    }),
+  );
+  return { targets };
 }

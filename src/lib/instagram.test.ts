@@ -10,7 +10,9 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { daysLeft, shouldRefresh, threadText } from "./instagram.ts";
+import {
+  daysLeft, isPubliclyFetchable, shouldRefresh, threadText,
+} from "./instagram.ts";
 import { locationForAccount } from "./igLinks.ts";
 
 const NOW = Date.parse("2026-09-23T12:00:00.000Z");
@@ -130,4 +132,30 @@ test("an account the tracker has no column for is not guessed into one", () => {
   // which is the number the statistics page reports on.
   assert.equal(locationForAccount("some.other.shop"), "unknown");
   assert.equal(locationForAccount(""), "unknown");
+});
+
+test("an address Instagram could not reach is refused before a post is staged", () => {
+  // Publishing hands Meta a url and Meta downloads it. A loopback or private
+  // address resolves here and nowhere else, and the failure comes back as a
+  // download error that says nothing about why.
+  for (const bad of [
+    "http://127.0.0.1:8090/api/files/x/y/z.jpg",
+    "http://localhost:8090/a.jpg",
+    "https://pb.local/a.jpg",
+    "http://192.168.1.14/a.jpg",
+    "http://10.0.0.5/a.jpg",
+    "http://172.16.0.9/a.jpg",
+    "http://169.254.169.254/a.jpg",
+    "not a url",
+    "file:///etc/passwd",
+  ]) {
+    assert.equal(isPubliclyFetchable(bad), false, bad);
+  }
+});
+
+test("a real public address is allowed", () => {
+  assert.equal(isPubliclyFetchable("https://order-api.graver-elite.com/api/files/a/b/c.webp"), true);
+  assert.equal(isPubliclyFetchable("https://graver-elite.com/x.jpg"), true);
+  // 172.32 is outside the private range and must not be caught by the 172. test.
+  assert.equal(isPubliclyFetchable("https://172.32.0.1/a.jpg"), true);
 });

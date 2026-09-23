@@ -3,8 +3,8 @@
 import Image from "next/image";
 import { useRef, useState } from "react";
 import {
-  drawPhoto, makePost, savePostToPocketBase,
-  type DrawnPhoto, type MadePost,
+  drawPhoto, makePost, publishToInstagram, savePostToPocketBase,
+  type DrawnPhoto, type MadePost, type PublishTarget,
 } from "./actions";
 
 const card =
@@ -32,10 +32,12 @@ const frame =
   "h-72 w-full rounded-md border border-stone-200 bg-stone-50 object-contain sm:h-[26rem] dark:border-stone-700 dark:bg-stone-950";
 
 export function PostStudio({
-  ready, aspectLabel, initialPhoto,
+  ready, aspectLabel, initialPhoto, targets,
 }: {
   ready: { ok: true } | { ok: false; missing: string[] };
   aspectLabel: string;
+  /** Connected accounts that can be posted to, with their daily quota. */
+  targets: PublishTarget[];
   /**
    * A photograph chosen from the shelf rather than drawn at random.
    *
@@ -48,10 +50,12 @@ export function PostStudio({
   const [photo, setPhoto] = useState<DrawnPhoto | null>(initialPhoto ?? null);
   const [post, setPost] = useState<MadePost | null>(null);
   const [caption, setCaption] = useState("");
-  const [busy, setBusy] = useState<"draw" | "make" | "save" | null>(null);
+  const [busy, setBusy] = useState<"draw" | "make" | "save" | "publish" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [saved, setSaved] = useState<string | null>(null);
+  const [target, setTarget] = useState(targets[0]?.username ?? "");
+  const [published, setPublished] = useState<{ ok: string; permalink: string } | null>(null);
   const skipped = useRef<string[]>([]);
 
   async function draw(skipCurrent: boolean) {
@@ -84,6 +88,7 @@ export function PostStudio({
     setPost(result.post);
     setCaption(fullCaption(result.post));
     setSaved(null);
+    setPublished(null);
   }
 
   /**
@@ -114,6 +119,34 @@ export function PostStudio({
       return;
     }
     setSaved(result.ok);
+  }
+
+  /**
+   * Publish what is on screen.
+   *
+   * Confirmed first, and never anything but a deliberate press: a post is
+   * public the moment it lands and cannot be taken back quietly. The generated
+   * image is used when there is one, otherwise the chosen photograph as it is.
+   */
+  async function publish() {
+    if (!photo || !target) return;
+    const what = post ? "izrađenu sliku" : "izvornu fotografiju";
+    if (!confirm(`Objaviti ${what} na @${target}? Objava je odmah vidljiva.`)) return;
+
+    setBusy("publish");
+    setError(null);
+    const result = await publishToInstagram({
+      accountUsername: target,
+      caption,
+      ...(post ? { dataUrl: post.image.dataUrl } : { imageUrl: photo.url }),
+    });
+    setBusy(null);
+
+    if (result.error || !result.ok) {
+      setError(result.error ?? "Objava nije uspjela.");
+      return;
+    }
+    setPublished({ ok: result.ok, permalink: result.permalink ?? "" });
   }
 
   async function copy() {
@@ -223,6 +256,56 @@ export function PostStudio({
         <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-400">
           {error}
         </p>
+      )}
+
+      {published && (
+        <p className="flex flex-wrap items-center gap-3 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300">
+          {published.ok}
+          {published.permalink && (
+            <a href={published.permalink} target="_blank" rel="noreferrer" className="underline">
+              Otvori na Instagramu
+            </a>
+          )}
+        </p>
+      )}
+
+      {photo && targets.length > 0 && (
+        <section className={`${card} flex flex-wrap items-center gap-x-4 gap-y-3`}>
+          <div>
+            <div className={legend}>Objavi na</div>
+            <select
+              value={target}
+              onChange={(event) => setTarget(event.target.value)}
+              className={`${field} mt-1 w-56`}
+            >
+              {targets.map((t) => (
+                <option key={t.username} value={t.username}>
+                  @{t.username}
+                  {t.limit > 0 ? ` — ${t.limit - t.used} objava danas` : ""}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <p className="max-w-md text-xs leading-relaxed text-stone-500 dark:text-stone-400">
+            {post
+              ? "Objavljuje se izrađena slika s opisom ispod. Prije objave usporedite gravuru s izvornikom."
+              : "Bez izrađene slike objavljuje se izvorna fotografija, onakva kakva jest."}
+          </p>
+
+          <button
+            type="button"
+            onClick={publish}
+            disabled={busy !== null || published !== null || !target}
+            className={`${primary} ml-auto`}
+          >
+            {busy === "publish"
+              ? "Objavljujem…"
+              : published
+                ? "Objavljeno"
+                : "Objavi na Instagram"}
+          </button>
+        </section>
       )}
 
       {photo && (

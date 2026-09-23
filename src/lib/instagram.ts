@@ -434,3 +434,127 @@ export function threadText(
     theirName,
   );
 }
+
+/* ------------------------------------------------------------ publishing */
+
+/**
+ * Whether an address is one Instagram's servers could actually fetch.
+ *
+ * Publishing does not upload bytes: Meta is handed a url and downloads the
+ * picture itself. A loopback or private address is reachable from this
+ * machine and from nowhere else, so a post built from one fails on Meta's
+ * side with a download error that says nothing about the real cause.
+ */
+export function isPubliclyFetchable(url: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
+
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) {
+    return false;
+  }
+  if (host === "::1" || host.startsWith("127.") || host.startsWith("0.")) return false;
+  if (host.startsWith("10.") || host.startsWith("192.168.")) return false;
+  if (/^172\.(1[6-9]|2\d|3[01])\./.test(host)) return false;
+  // Link-local, including the cloud metadata address.
+  if (host.startsWith("169.254.")) return false;
+  return true;
+}
+
+export interface PublishQuota {
+  used: number;
+  /** Meta's ceiling for a rolling 24 hours; 50 at the time of writing. */
+  limit: number;
+}
+
+export async function publishingQuota(
+  token: string,
+  settings: Pick<Settings, "igApiVersion">,
+): Promise<PublishQuota> {
+  const body = await ig<{ data?: { quota_usage?: number; config?: { quota_total?: number } }[] }>(
+    `${BASE}/${versionOf(settings)}/me/content_publishing_limit?fields=config,quota_usage&access_token=${token}`,
+  );
+  const row = body.data?.[0];
+  return {
+    used: Number(row?.quota_usage) || 0,
+    limit: Number(row?.config?.quota_total) || 50,
+  };
+}
+
+/**
+ * Stage a picture for publishing and return the container id.
+ *
+ * Separate from publishing because Meta makes it separate: this is where the
+ * image is fetched and rejected, so a bad url fails here rather than half way
+ * through putting something on the feed.
+ */
+export async function createMediaContainer(
+  token: string,
+  settings: Pick<Settings, "igApiVersion">,
+  imageUrl: string,
+  caption: string,
+): Promise<string> {
+  if (!isPubliclyFetchable(imageUrl)) {
+    throw new IgError(
+      "Instagram sam preuzima sliku, pa adresa mora biti javno dostupna. " +
+        `Ova (${imageUrl.split("/")[2] ?? imageUrl}) nije.`,
+    );
+  }
+
+  const res = await fetch(`${BASE}/${versionOf(settings)}/me/media`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ image_url: imageUrl, caption, access_token: token }),
+    cache: "no-store",
+  });
+  const body = await res.json().catch(() => null);
+  const err = (body as { error?: { message?: string; code?: number } } | null)?.error;
+  if (err) throw new IgError(err.message ?? "Priprema objave nije uspjela.", res.status, err.code);
+
+  const id = String((body as { id?: string } | null)?.id ?? "");
+  if (!id) throw new IgError("Instagram nije vratio oznaku objave.");
+  return id;
+}
+
+export interface PublishedMedia {
+  mediaId: string;
+  permalink: string;
+}
+
+/** Put a staged container on the feed. This is the irreversible step. */
+export async function publishMedia(
+  token: string,
+  settings: Pick<Settings, "igApiVersion">,
+  creationId: string,
+): Promise<PublishedMedia> {
+  const res = await fetch(`${BASE}/${versionOf(settings)}/me/media_publish`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ creation_id: creationId, access_token: token }),
+    cache: "no-store",
+  });
+  const body = await res.json().catch(() => null);
+  const err = (body as { error?: { message?: string; code?: number } } | null)?.error;
+  if (err) throw new IgError(err.message ?? "Objava nije uspjela.", res.status, err.code);
+
+  const mediaId = String((body as { id?: string } | null)?.id ?? "");
+  if (!mediaId) throw new IgError("Instagram nije vratio oznaku objavljene slike.");
+
+  // Asked for separately: media_publish returns only an id, and a link is what
+  // lets someone check what actually went out.
+  let permalink = "";
+  try {
+    const info = await ig<{ permalink?: string }>(
+      `${BASE}/${versionOf(settings)}/${mediaId}?fields=permalink&access_token=${token}`,
+    );
+    permalink = String(info.permalink ?? "");
+  } catch {
+    // The post exists either way; only the link is missing.
+  }
+  return { mediaId, permalink };
+}

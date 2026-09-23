@@ -4,15 +4,18 @@ import { useState } from "react";
 import { PostStudio } from "./PostStudio";
 import { SavedPosts } from "./SavedPosts";
 import { ShelfTab } from "./ShelfTab";
-import type { DrawnPhoto, SavedListState, ShelfImage, ShelfState } from "./actions";
+import type {
+  DrawnPhoto, PublishTarget, SavedListState, ShelfImage, ShelfState,
+} from "./actions";
 
 export function ObjaveTabs({
-  ready, aspectLabel, savedInitial, shelfInitial,
+  ready, aspectLabel, savedInitial, shelfInitial, targets,
 }: {
   ready: { ok: true } | { ok: false; missing: string[] };
   aspectLabel: string;
   savedInitial: SavedListState;
   shelfInitial: ShelfState;
+  targets: PublishTarget[];
 }) {
   const [tab, setTab] = useState<"nova" | "spremljeno" | "zbirka">("nova");
   /** A photograph chosen from the shelf, instead of the random draw. */
@@ -70,6 +73,7 @@ export function ObjaveTabs({
           ready={ready}
           aspectLabel={aspectLabel}
           initialPhoto={chosen}
+          targets={targets}
         />
       </div>
       <div hidden={tab !== "spremljeno"}>
