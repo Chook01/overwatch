@@ -17,6 +17,14 @@ import { readSettings } from "@/lib/settings";
 import { totalFor } from "@/lib/proposals";
 
 export interface ThreadView {
+  /**
+   * Account and conversation together, because the conversation id alone is
+   * not unique across the inbox: the two shop accounts message each other, so
+   * that thread comes back under both with the same id. Keyed on the id alone,
+   * React saw two children with one key and the message cache had the two
+   * sides overwriting each other.
+   */
+  key: string;
   conversationId: string;
   /** Which connected account the thread belongs to. */
   account: string;
@@ -93,6 +101,7 @@ export async function listThreads(): Promise<ThreadsState> {
       const link = linked[conversation.id];
       const last = conversation.lastMessage;
       threads.push({
+        key: `${account.username}:${conversation.id}`,
         conversationId: conversation.id,
         account: account.username,
         who: conversation.others.map((p) => p.username).filter(Boolean).join(", ")
@@ -115,7 +124,8 @@ export async function listThreads(): Promise<ThreadsState> {
 }
 
 /**
- * Every thread's messages, in one parallel pass.
+ * Every thread's messages, in one parallel pass, keyed by the composite key
+ * rather than the conversation id.
  *
  * A thread that fails is left out rather than failing the inbox: its row still
  * appears and opening it asks again, which is better than an error page
@@ -138,7 +148,7 @@ async function readAllMessages(
           account.token,
           settings,
         );
-        return [thread.conversationId, toMessageViews(messages, account.userId)] as const;
+        return [thread.key, toMessageViews(messages, account.userId)] as const;
       } catch {
         return null;
       }

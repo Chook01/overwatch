@@ -20,7 +20,7 @@ export function Inbox({ initial }: { initial: ThreadsState }) {
   const [state, setState] = useState(initial);
   const [checks, setChecks] = useState(0);
   const [openId, setOpenId] = useState<string | null>(
-    initial.threads?.[0]?.conversationId ?? null,
+    initial.threads?.[0]?.key ?? null,
   );
   // Whether a thread was chosen rather than just being the one on top. Only a
   // real choice replaces the list on a phone; otherwise opening the page would
@@ -67,15 +67,15 @@ export function Inbox({ initial }: { initial: ThreadsState }) {
   const threads = accountFilter
     ? allThreads.filter((t) => t.account === accountFilter)
     : allThreads;
-  const open = threads.find((t) => t.conversationId === openId) ?? null;
-  const openDraft = draft && open && draft.threadId === open.conversationId ? draft.value : null;
+  const open = threads.find((t) => t.key === openId) ?? null;
+  const openDraft = draft && open && draft.threadId === open.key ? draft.value : null;
 
   async function select(thread: ThreadView) {
-    setOpenId(thread.conversationId);
+    setOpenId(thread.key);
     setPicked(true);
     setNote(null);
     // Already here: shown immediately, with no request and nothing to wait for.
-    if (cache[thread.conversationId]) return;
+    if (cache[thread.key]) return;
 
     setLoading(true);
     const result = await readThread(thread.conversationId, thread.account);
@@ -85,7 +85,7 @@ export function Inbox({ initial }: { initial: ThreadsState }) {
       return;
     }
     const messages = result.messages;
-    setCache((prev) => ({ ...prev, [thread.conversationId]: messages }));
+    setCache((prev) => ({ ...prev, [thread.key]: messages }));
   }
 
   async function refresh() {
@@ -108,7 +108,7 @@ export function Inbox({ initial }: { initial: ThreadsState }) {
       setNote(result.error ?? "Prijedlog nije napravljen.");
       return;
     }
-    setDraft({ threadId: thread.conversationId, value: result.draft });
+    setDraft({ threadId: thread.key, value: result.draft });
     setExtracted(!result.draft.unread);
   }
 
@@ -232,9 +232,9 @@ export function Inbox({ initial }: { initial: ThreadsState }) {
           } ${openDraft ? "hidden xl:block" : ""}`}
         >
           {threads.map((thread) => {
-            const active = thread.conversationId === openId;
+            const active = thread.key === openId;
             return (
-              <li key={thread.conversationId}>
+              <li key={thread.key}>
                 <button
                   type="button"
                   onClick={() => select(thread)}
@@ -323,8 +323,8 @@ export function Inbox({ initial }: { initial: ThreadsState }) {
                 ref={scrollToLatest}
                 className="flex min-h-0 max-h-[60vh] flex-1 flex-col gap-2 overflow-y-auto p-3"
               >
-                {cache[open.conversationId] ? (
-                  cache[open.conversationId].map((message) => (
+                {cache[open.key] ? (
+                  cache[open.key].map((message) => (
                     <div
                       key={message.id}
                       className={`max-w-[80%] rounded-lg px-3 py-2 text-sm leading-relaxed whitespace-pre-line ${
@@ -369,7 +369,7 @@ export function Inbox({ initial }: { initial: ThreadsState }) {
           <OrderDraftPane
             draft={openDraft}
             saving={working}
-            onChange={(value) => setDraft({ threadId: open.conversationId, value })}
+            onChange={(value) => setDraft({ threadId: open.key, value })}
             onSave={() => save(open)}
             onCancel={() => setDraft(null)}
           />
