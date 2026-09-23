@@ -2,11 +2,11 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { formatDateTime, timeAgo } from "@/lib/date";
 import type { IgAttachment } from "@/lib/instagram";
 import {
-  listThreads, proposeOrder, readThread, saveOrder,
+  listThreads, pollThreads, proposeOrder, readThread, saveOrder,
   type MessageView, type OrderDraft, type ThreadsState, type ThreadView,
 } from "./actions";
 import { OrderDraftPane } from "./OrderDraftPane";
@@ -45,6 +45,7 @@ export function Inbox({ initial }: { initial: ThreadsState }) {
   const [extracted, setExtracted] = useState(false);
   /** Empty means every account; otherwise only that one's threads. */
   const [accountFilter, setAccountFilter] = useState("");
+  const [polledAt, setPolledAt] = useState<string | null>(null);
 
   /**
    * Open a conversation at its newest message, the way every chat does.
@@ -67,6 +68,47 @@ export function Inbox({ initial }: { initial: ThreadsState }) {
   const threads = accountFilter
     ? allThreads.filter((t) => t.account === accountFilter)
     : allThreads;
+
+  /**
+   * What the poll already knows, so it can ask only about what moved.
+   *
+   * Held in a ref rather than read from state inside the timer: the interval
+   * closes over its first render, and a stale map would have it re-fetching
+   * every thread every minute — the exact cost the poll exists to avoid.
+   */
+  const known = useRef<Record<string, string>>({});
+  const busyRef = useRef(false);
+
+  // Written in an effect rather than during render, which React forbids: the
+  // timer needs the latest values, and the interval closes over its first
+  // render only.
+  useEffect(() => {
+    known.current = Object.fromEntries(allThreads.map((t) => [t.key, t.updatedTime]));
+    busyRef.current = loading || working;
+  });
+
+  useEffect(() => {
+    const tick = async () => {
+      // Skipped while a request of the operator's is in flight, and while the
+      // tab is in the background — nobody is reading it, and the calls still
+      // count against the rate limit.
+      if (busyRef.current || document.visibilityState !== "visible") return;
+
+      const next = await pollThreads(known.current);
+      if (next.error || !next.threads) return;
+
+      setState((prev) => ({ ...prev, ...next }));
+      // Merged, not replaced: the poll only carries threads that moved, and
+      // everything else is already held.
+      if (next.messages && Object.keys(next.messages).length > 0) {
+        setCache((prev) => ({ ...prev, ...next.messages }));
+      }
+      setPolledAt(next.checkedAt ?? new Date().toISOString());
+    };
+
+    const timer = setInterval(tick, 60_000);
+    return () => clearInterval(timer);
+  }, []);
   const open = threads.find((t) => t.key === openId) ?? null;
   const openDraft = draft && open && draft.threadId === open.key ? draft.value : null;
 
@@ -206,9 +248,16 @@ export function Inbox({ initial }: { initial: ThreadsState }) {
             ))}
           </span>
         )}
-        <button type="button" onClick={refresh} disabled={loading} className={`${secondary} ml-auto`}>
-          {loading ? "Osvježavam…" : "Osvježi"}
-        </button>
+        <span className="ml-auto flex items-center gap-3">
+          {polledAt && (
+            <span className="text-xs text-stone-400 dark:text-stone-500">
+              osvježeno u {formatDateTime(polledAt)}
+            </span>
+          )}
+          <button type="button" onClick={refresh} disabled={loading} className={secondary}>
+            {loading ? "Osvježavam…" : "Osvježi"}
+          </button>
+        </span>
       </div>
 
       {note && (

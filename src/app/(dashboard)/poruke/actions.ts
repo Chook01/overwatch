@@ -7,7 +7,7 @@ import {
   conversationMessages, IgError, listConversations, threadText,
   type IgAttachment,
 } from "@/lib/instagram";
-import { readAccounts } from "@/lib/instagramAccounts";
+import { readAccounts, type IgAccount } from "@/lib/instagramAccounts";
 import {
   linkedConversationIds, locationForAccount, putIgLink, readIgLinks,
 } from "@/lib/igLinks";
@@ -73,31 +73,48 @@ export type ThreadsState = {
   error?: string;
 };
 
-export async function listThreads(): Promise<ThreadsState> {
-  const session = await auth();
-  if (!session?.user) return { error: "Niste prijavljeni." };
-
-  const settings = await readSettings();
-  const accounts = await readAccounts();
-  if (accounts.length === 0) return { needsAccount: true };
-
+/**
+ * The thread list for every connected account, newest first.
+ *
+ * Accounts run in parallel: each list call is about three seconds of Instagram
+ * latency, and doing them one after another doubled the wait for no reason.
+ */
+async function collectThreads(
+  accounts: IgAccount[],
+  settings: Awaited<ReturnType<typeof readSettings>>,
+): Promise<{ threads: ThreadView[]; error?: string }> {
   const linked = await readIgLinks();
+
+  const perAccount = await Promise.all(
+    accounts.map(async (account) => {
+      try {
+        const conversations = await listConversations(
+          account.token,
+          account.userId,
+          settings,
+        );
+        return { account, conversations };
+      } catch (error) {
+        return {
+          account,
+          conversations: null,
+          message:
+            error instanceof IgError
+              ? `@${account.username}: ${error.message}`
+              : `@${account.username}: dohvat nije uspio.`,
+        };
+      }
+    }),
+  );
+
+  const failed = perAccount.find((r) => r.conversations === null);
+  if (failed && perAccount.every((r) => r.conversations === null)) {
+    return { threads: [], error: failed.message };
+  }
+
   const threads: ThreadView[] = [];
-
-  for (const account of accounts) {
-    let conversations;
-    try {
-      conversations = await listConversations(account.token, account.userId, settings);
-    } catch (error) {
-      return {
-        error:
-          error instanceof IgError
-            ? `@${account.username}: ${error.message}`
-            : "Dohvat razgovora nije uspio.",
-      };
-    }
-
-    for (const conversation of conversations) {
+  for (const { account, conversations } of perAccount) {
+    for (const conversation of conversations ?? []) {
       const link = linked[conversation.id];
       const last = conversation.lastMessage;
       threads.push({
@@ -116,10 +133,59 @@ export async function listThreads(): Promise<ThreadsState> {
   }
 
   threads.sort((a, b) => b.updatedTime.localeCompare(a.updatedTime));
+  return { threads };
+}
+
+export async function listThreads(): Promise<ThreadsState> {
+  const session = await auth();
+  if (!session?.user) return { error: "Niste prijavljeni." };
+
+  const settings = await readSettings();
+  const accounts = await readAccounts();
+  if (accounts.length === 0) return { needsAccount: true };
+
+  const { threads, error } = await collectThreads(accounts, settings);
+  if (error) return { error };
+
   const checkedAt = new Date().toISOString();
   if (threads.length === 0) return { noAccess: true, threads: [], checkedAt };
 
   const messages = await readAllMessages(threads, accounts, settings);
+  return { threads, messages, checkedAt };
+}
+
+/**
+ * A cheap check for what changed, for the background poll.
+ *
+ * Only the conversation lists are fetched — two calls, not sixty — and
+ * messages are read solely for threads whose `updated_time` moved or that were
+ * not there before. Most minutes nothing has changed and the poll costs one
+ * call per account, which is what makes running it every minute reasonable
+ * rather than a way to exhaust the rate limit by tea time.
+ */
+export async function pollThreads(
+  known: Record<string, string>,
+): Promise<ThreadsState> {
+  const session = await auth();
+  if (!session?.user) return { error: "Niste prijavljeni." };
+
+  const settings = await readSettings();
+  const accounts = await readAccounts();
+  if (accounts.length === 0) return { needsAccount: true };
+
+  const { threads, error } = await collectThreads(accounts, settings);
+  if (error) return { error };
+
+  const checkedAt = new Date().toISOString();
+  if (threads.length === 0) return { noAccess: true, threads: [], checkedAt };
+
+  const stale = threads.filter((t) => known[t.key] !== t.updatedTime);
+  const messages = stale.length
+    ? await readAllMessages(stale, accounts, settings)
+    : {};
+
+  // Only the threads that moved carry messages; the caller merges them over
+  // what it already holds rather than replacing the lot.
   return { threads, messages, checkedAt };
 }
 
