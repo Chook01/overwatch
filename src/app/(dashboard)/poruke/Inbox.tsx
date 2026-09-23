@@ -1,0 +1,298 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useState } from "react";
+import { formatDateTime, timeAgo } from "@/lib/date";
+import {
+  listThreads, orderFromThread, readThread,
+  type MessageView, type ThreadsState, type ThreadView,
+} from "./actions";
+
+const secondary =
+  "rounded-md border border-stone-300 px-3 py-1.5 text-sm text-stone-700 hover:bg-stone-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-600 disabled:opacity-50 dark:border-stone-600 dark:text-stone-300 dark:hover:bg-stone-800";
+const primary =
+  "rounded-md bg-brass-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-brass-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-600 focus-visible:ring-offset-2 disabled:opacity-50 dark:bg-brass-400 dark:text-stone-900 dark:hover:bg-brass-300 dark:focus-visible:ring-offset-stone-950";
+
+export function Inbox({
+  initial, initialMessages,
+}: {
+  initial: ThreadsState;
+  /** The first thread, read on the server so the pane opens filled. */
+  initialMessages: MessageView[] | null;
+}) {
+  const [state, setState] = useState(initial);
+  const [checks, setChecks] = useState(0);
+  const [openId, setOpenId] = useState<string | null>(
+    initial.threads?.[0]?.conversationId ?? null,
+  );
+  // Whether a thread was chosen rather than just being the one on top. Only a
+  // real choice replaces the list on a phone; otherwise opening the page would
+  // land straight in a conversation with no way back but the browser.
+  const [picked, setPicked] = useState(false);
+  const [messages, setMessages] = useState<MessageView[] | null>(initialMessages);
+  const [loading, setLoading] = useState(false);
+  const [working, setWorking] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+
+  // The pane's contents belong to whichever thread was last loaded. Keeping
+  // that as state rather than deriving it means a stale conversation can be
+  // shown under a new name, so the loaded id is tracked alongside.
+  const [loadedId, setLoadedId] = useState<string | null>(
+    initialMessages ? (initial.threads?.[0]?.conversationId ?? null) : null,
+  );
+
+  /**
+   * Open a conversation at its newest message, the way every chat does.
+   *
+   * A callback ref rather than an effect: it runs when React attaches the
+   * element, and keying it on the loaded thread means it fires once per
+   * conversation instead of on every render — which would yank the view back
+   * down while someone was scrolling up through the history.
+   */
+  const scrollToLatest = useCallback(
+    (el: HTMLDivElement | null) => {
+      if (el) el.scrollTop = el.scrollHeight;
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [loadedId],
+  );
+
+  const threads = state.threads ?? [];
+  const open = threads.find((t) => t.conversationId === openId) ?? null;
+
+  async function select(thread: ThreadView) {
+    setOpenId(thread.conversationId);
+    setPicked(true);
+    setNote(null);
+    if (thread.conversationId === loadedId) return;
+    setLoading(true);
+    const result = await readThread(thread.conversationId, thread.account);
+    setLoading(false);
+    if (result.error || !result.messages) {
+      setMessages(null);
+      setLoadedId(thread.conversationId);
+      setNote(result.error ?? "Razgovor nije dohvaćen.");
+      return;
+    }
+    setMessages(result.messages);
+    setLoadedId(thread.conversationId);
+  }
+
+  async function refresh() {
+    setLoading(true);
+    const next = await listThreads();
+    setLoading(false);
+    setState(next);
+    setChecks((n) => n + 1);
+  }
+
+  async function create(thread: ThreadView) {
+    setWorking(true);
+    const result = await orderFromThread(thread.conversationId, thread.account);
+    setWorking(false);
+    if (result.error) {
+      setNote(result.error);
+      return;
+    }
+    setNote(null);
+    setState(await listThreads());
+  }
+
+  if (state.needsAccount) {
+    return (
+      <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+        Nije povezan nijedan Instagram račun. Otvorite Postavke → Instagram.
+      </p>
+    );
+  }
+
+  if (state.noAccess) {
+    return (
+      <section className="rounded-lg border border-amber-300 bg-amber-50 p-4 dark:border-amber-800 dark:bg-amber-950/40">
+        <h2 className="text-sm font-semibold text-amber-900 dark:text-amber-300">
+          Instagram ne vraća nijedan razgovor
+        </h2>
+        <p className="mt-1 text-sm leading-relaxed text-amber-900/90 dark:text-amber-300/90">
+          Veza radi, ali popis je prazan. Provjerite da je aplikacija u Meti
+          objavljena i da je na računu uključen pristup porukama pod{" "}
+          <strong>Povezani alati</strong>.
+        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <button type="button" onClick={refresh} disabled={loading} className={secondary}>
+            {loading ? "Provjeravam…" : "Provjeri ponovno"}
+          </button>
+          {checks > 0 && state.checkedAt && (
+            <span className="text-xs text-amber-900/80 dark:text-amber-300/80">
+              Provjereno u {formatDateTime(state.checkedAt)} — i dalje prazno.
+            </span>
+          )}
+        </div>
+      </section>
+    );
+  }
+
+  if (state.error) {
+    return (
+      <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-400">
+        {state.error}
+      </p>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <span className="text-sm text-stone-500 dark:text-stone-400">
+          <span className="font-medium text-stone-700 tabular-nums dark:text-stone-300">
+            {threads.length}
+          </span>{" "}
+          razgovora ·{" "}
+          <span className="font-medium text-stone-700 tabular-nums dark:text-stone-300">
+            {threads.filter((t) => !t.linked).length}
+          </span>{" "}
+          bez naloga
+        </span>
+        <button type="button" onClick={refresh} disabled={loading} className={`${secondary} ml-auto`}>
+          {loading ? "Osvježavam…" : "Osvježi"}
+        </button>
+      </div>
+
+      {note && (
+        <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-400">
+          {note}
+        </p>
+      )}
+
+      {/* One row on a phone, two columns from lg. The list keeps its own
+          scroll so a long conversation cannot push it off the screen. */}
+      <div className="grid gap-3 lg:grid-cols-[minmax(240px,320px)_minmax(0,1fr)]">
+        <ul
+          className={`max-h-[70vh] overflow-y-auto rounded-lg border border-stone-200 bg-white dark:border-stone-700 dark:bg-stone-900 ${
+            picked ? "hidden lg:block" : ""
+          }`}
+        >
+          {threads.map((thread) => {
+            const active = thread.conversationId === openId;
+            return (
+              <li key={thread.conversationId}>
+                <button
+                  type="button"
+                  onClick={() => select(thread)}
+                  className={`flex w-full flex-col gap-0.5 border-b border-stone-100 px-3 py-2.5 text-left last:border-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-600 focus-visible:ring-inset dark:border-stone-800 ${
+                    active
+                      ? "bg-brass-50 dark:bg-stone-800"
+                      : "hover:bg-stone-50 dark:hover:bg-stone-800/60"
+                  }`}
+                >
+                  <span className="flex items-baseline gap-2">
+                    <span className="min-w-0 truncate text-sm font-medium">
+                      @{thread.who}
+                    </span>
+                    <span className="ml-auto shrink-0 text-[11px] whitespace-nowrap text-stone-400 tabular-nums dark:text-stone-500">
+                      {timeAgo(thread.updatedTime)}
+                    </span>
+                  </span>
+                  <span className="truncate text-xs text-stone-500 dark:text-stone-400">
+                    {thread.previewFromUs && (
+                      <span className="text-stone-400 dark:text-stone-500">Vi: </span>
+                    )}
+                    {thread.preview || "—"}
+                  </span>
+                  {thread.linked && (
+                    <span className="text-[11px] text-brass-700 dark:text-brass-300">
+                      nalog napravljen
+                    </span>
+                  )}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+
+        <section
+          className={`flex min-h-[50vh] flex-col rounded-lg border border-stone-200 bg-white dark:border-stone-700 dark:bg-stone-900 ${
+            picked ? "" : "hidden lg:flex"
+          }`}
+        >
+          {!open ? (
+            <p className="m-auto p-6 text-center text-sm text-stone-500 dark:text-stone-400">
+              Odaberite razgovor.
+            </p>
+          ) : (
+            <>
+              <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-stone-200 px-3 py-2.5 dark:border-stone-700">
+                <button
+                  type="button"
+                  onClick={() => setPicked(false)}
+                  className="text-sm text-brass-700 hover:underline lg:hidden dark:text-brass-300"
+                >
+                  ← Popis
+                </button>
+                <span className="font-medium">@{open.who}</span>
+                <span className="text-xs text-stone-500 dark:text-stone-400">
+                  {open.account}
+                </span>
+
+                {open.linked ? (
+                  <span className="ml-auto flex items-center gap-3">
+                    <span className="text-xs text-stone-500 dark:text-stone-400">
+                      Nalog napravljen
+                    </span>
+                    {open.orderId && (
+                      <Link
+                        href={`/nalozi/${open.orderId}`}
+                        className="text-sm text-brass-700 hover:underline dark:text-brass-300"
+                      >
+                        Otvori nalog
+                      </Link>
+                    )}
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => create(open)}
+                    disabled={working || loading}
+                    className={`${primary} ml-auto`}
+                  >
+                    {working ? "Radim…" : "Napravi nalog"}
+                  </button>
+                )}
+              </header>
+
+              <div
+                ref={scrollToLatest}
+                className="flex min-h-0 max-h-[60vh] flex-1 flex-col gap-2 overflow-y-auto p-3"
+              >
+                {loading && loadedId !== open.conversationId ? (
+                  <p className="m-auto text-sm text-stone-400 dark:text-stone-500">
+                    Učitavam…
+                  </p>
+                ) : messages && loadedId === open.conversationId ? (
+                  messages.map((message) => (
+                    <div
+                      key={message.id}
+                      className={`max-w-[80%] rounded-lg px-3 py-2 text-sm leading-relaxed whitespace-pre-line ${
+                        message.fromUs
+                          ? "self-end bg-brass-600 text-white dark:bg-brass-400 dark:text-stone-900"
+                          : "self-start bg-stone-100 text-stone-800 dark:bg-stone-800 dark:text-stone-200"
+                      }`}
+                      title={formatDateTime(message.createdTime)}
+                    >
+                      {message.text.trim() || (
+                        <span className="italic opacity-70">slika ili privitak</span>
+                      )}
+                    </div>
+                  ))
+                ) : (
+                  <p className="m-auto text-sm text-stone-400 dark:text-stone-500">
+                    Otvorite razgovor da se učita.
+                  </p>
+                )}
+              </div>
+            </>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}

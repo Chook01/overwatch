@@ -20,9 +20,20 @@ export interface ThreadView {
   account: string;
   who: string;
   updatedTime: string;
+  /** The last line of the thread, for the list. */
+  preview: string;
+  /** Whether that last line was ours, so the list can mark it. */
+  previewFromUs: boolean;
   /** Already turned into an order. */
   linked: boolean;
   orderId?: string;
+}
+
+export interface MessageView {
+  id: string;
+  createdTime: string;
+  text: string;
+  fromUs: boolean;
 }
 
 export type ThreadsState = {
@@ -65,12 +76,15 @@ export async function listThreads(): Promise<ThreadsState> {
 
     for (const conversation of conversations) {
       const link = linked[conversation.id];
+      const last = conversation.lastMessage;
       threads.push({
         conversationId: conversation.id,
         account: account.username,
         who: conversation.others.map((p) => p.username).filter(Boolean).join(", ")
           || "Nepoznat korisnik",
         updatedTime: conversation.updatedTime,
+        preview: last ? last.text.trim() || "Slika ili privitak" : "",
+        previewFromUs: last ? last.fromId === account.userId : false,
         linked: Boolean(link),
         orderId: link?.orderId,
       });
@@ -84,12 +98,12 @@ export async function listThreads(): Promise<ThreadsState> {
 }
 
 export type ThreadState = {
-  text?: string;
+  messages?: MessageView[];
   who?: string;
   error?: string;
 };
 
-/** The transcript, for reading before anything is created from it. */
+/** One thread's messages, for reading in the pane beside the list. */
 export async function readThread(
   conversationId: string,
   accountUsername: string,
@@ -103,9 +117,14 @@ export async function readThread(
 
   try {
     const messages = await conversationMessages(conversationId, account.token, settings);
-    const conversations = await listConversations(account.token, account.userId, settings, 50);
-    const who = conversations.find((c) => c.id === conversationId)?.others[0]?.username ?? "";
-    return { text: threadText(messages, account.userId, who), who };
+    return {
+      messages: messages.map((m) => ({
+        id: m.id,
+        createdTime: m.createdTime,
+        text: m.text,
+        fromUs: m.fromId === account.userId,
+      })),
+    };
   } catch (error) {
     return { error: error instanceof IgError ? error.message : "Razgovor nije dohvaćen." };
   }

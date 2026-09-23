@@ -190,6 +190,8 @@ export interface IgConversation {
   updatedTime: string;
   /** Everyone in the thread except us; usually exactly one person. */
   others: IgParticipant[];
+  /** The latest message, so a list can show a preview without a call each. */
+  lastMessage: IgMessage | null;
 }
 
 export interface IgMessage {
@@ -222,8 +224,13 @@ export async function listConversations(
   settings: Pick<Settings, "igApiVersion">,
   limit = 25,
 ): Promise<IgConversation[]> {
+  // The last message comes back nested in the same request. One call for the
+  // whole inbox is what lets the list show a preview per thread instead of
+  // making someone open each one to find out what it says.
+  const fields =
+    "id,updated_time,participants,messages.limit(1){id,created_time,from,message}";
   const params = new URLSearchParams({
-    fields: "id,updated_time,participants",
+    fields,
     limit: String(Math.min(50, Math.max(1, limit))),
     access_token: token,
   });
@@ -234,14 +241,30 @@ export async function listConversations(
   const rows = Array.isArray(body.data) ? body.data : [];
   return rows.map((entry) => {
     const row = (entry ?? {}) as Record<string, unknown>;
+    const nested = (row.messages as { data?: unknown[] } | undefined)?.data;
+    const last = Array.isArray(nested) && nested.length > 0 ? toMessage(nested[0]) : null;
+
     return {
       id: String(row.id ?? ""),
       updatedTime: String(row.updated_time ?? ""),
       // Our own account is in `participants` too; a thread named after
       // ourselves would be useless.
       others: participantsOf(row.participants).filter((p) => p.id !== selfId),
+      lastMessage: last,
     };
   });
+}
+
+function toMessage(entry: unknown): IgMessage {
+  const row = (entry ?? {}) as Record<string, unknown>;
+  const from = (row.from ?? {}) as Record<string, unknown>;
+  return {
+    id: String(row.id ?? ""),
+    createdTime: String(row.created_time ?? ""),
+    fromId: String(from.id ?? ""),
+    fromUsername: String(from.username ?? ""),
+    text: String(row.message ?? ""),
+  };
 }
 
 /**
@@ -265,20 +288,8 @@ export async function conversationMessages(
   );
 
   const rows = Array.isArray(body.messages?.data) ? body.messages!.data! : [];
-  const messages = rows.map((entry) => {
-    const row = (entry ?? {}) as Record<string, unknown>;
-    const from = (row.from ?? {}) as Record<string, unknown>;
-    return {
-      id: String(row.id ?? ""),
-      createdTime: String(row.created_time ?? ""),
-      fromId: String(from.id ?? ""),
-      fromUsername: String(from.username ?? ""),
-      text: String(row.message ?? ""),
-    };
-  });
-
-  // Meta returns newest first; a transcript reads the other way round.
-  return messages.reverse();
+  // Meta returns newest first; a conversation reads the other way round.
+  return rows.map(toMessage).reverse();
 }
 
 /**
