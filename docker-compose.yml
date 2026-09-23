@@ -1,0 +1,31 @@
+# Portainer: Stacks -> Add stack -> Repository, pointing at this repo.
+#
+# Set the environment variables below in Portainer's own form rather than
+# committing them. NEXT_PUBLIC_PB_URL appears twice on purpose: once as a build
+# argument because it is compiled into the browser bundle, and once at run time
+# for the server. They must match.
+services:
+  overwatch:
+    build:
+      context: .
+      args:
+        NEXT_PUBLIC_PB_URL: ${NEXT_PUBLIC_PB_URL:?set the PocketBase address}
+    image: overwatch:latest
+    container_name: overwatch
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3100}:3000"
+    environment:
+      # Sign-in sessions. Changing it signs everyone out.
+      AUTH_SECRET: ${AUTH_SECRET:?generate with openssl rand -base64 32}
+      NEXT_PUBLIC_PB_URL: ${NEXT_PUBLIC_PB_URL}
+      TRACKING_URL: ${TRACKING_URL:-}
+      NODE_ENV: production
+    volumes:
+      # Settings, Instagram tokens, review queue and import history. Losing
+      # this means re-entering every credential, so it is a named volume and
+      # not a bind mount into the stack directory.
+      - overwatch-data:/app/data
+
+volumes:
+  overwatch-data:

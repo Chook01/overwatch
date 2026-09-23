@@ -36,6 +36,9 @@ const isLocalPocketBase = /^(localhost|127\.|0\.0\.0\.0|\[?::1\]?|10\.|192\.168\
 );
 
 const nextConfig: NextConfig = {
+  // Emits .next/standalone: a server plus only the modules it actually uses,
+  // so the container does not carry node_modules. Required by the Dockerfile.
+  output: "standalone",
   allowedDevOrigins,
   // Turbopack walks up looking for a lockfile and finds one above this folder,
   // then warns that it guessed the project root. Say it outright.

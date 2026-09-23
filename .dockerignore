@@ -1,0 +1,16 @@
+# Never in an image: holds the API key, the shop secrets and Instagram tokens.
+data
+.env
+.env*.local
+
+node_modules
+.next
+out
+build
+.git
+.github
+.claude
+*.md
+!DEPLOY.md
+npm-debug.log*
+.DS_Store
