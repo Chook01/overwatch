@@ -292,9 +292,9 @@ export function Inbox({ initial }: { initial: ThreadsState }) {
                       )}
                       {!message.text.trim() && message.attachments.length === 0 && (
                         <span className="italic opacity-70">
-                          {message.fromUs
-                            ? "slika — Instagram je ne daje za poslane poruke"
-                            : "prilog bez sadržaja"}
+                          {message.unsupported
+                            ? "vrsta poruke koju Instagram ne šalje kroz API"
+                            : "prilog nije dostupan"}
                         </span>
                       )}
                     </div>

@@ -201,15 +201,22 @@ export interface IgMessage {
   fromUsername: string;
   text: string;
   attachments: IgAttachment[];
+  /**
+   * Meta's own flag for a kind it will not render through the API — a voice
+   * note, a sticker, a reaction. Worth keeping apart from a message that is
+   * simply empty, because one has an explanation and the other does not.
+   */
+  unsupported: boolean;
 }
 
 /**
  * A photograph, video, shared post or file hanging off a message.
  *
- * Only messages *received* carry these. Meta returns nothing for attachments
- * on messages the business itself sent, so our own photographs stay
- * unrenderable however they are asked for — the interface has to say so
- * rather than show an empty frame.
+ * Both directions carry these. An earlier version of this comment claimed
+ * Meta withheld attachments on messages the business sent — that was drawn
+ * from a single sample and is wrong: counted across the real inbox, 15 of 22
+ * text-less messages return an attachment and the sender makes no difference.
+ * Some messages genuinely have nothing to return, whoever sent them.
  *
  * The urls are signed and expire, which decides how they are rendered: never
  * through an image optimiser, because a cached copy outlives the signature
@@ -319,7 +326,8 @@ export async function listConversations(
   // whole inbox is what lets the list show a preview per thread instead of
   // making someone open each one to find out what it says.
   const fields =
-    "id,updated_time,participants,messages.limit(1){id,created_time,from,message}";
+    "id,updated_time,participants," +
+    "messages.limit(1){id,created_time,from,message,attachments,shares,is_unsupported}";
   const params = new URLSearchParams({
     fields,
     limit: String(Math.min(50, Math.max(1, limit))),
@@ -356,6 +364,7 @@ function toMessage(entry: unknown): IgMessage {
     fromUsername: String(from.username ?? ""),
     text: String(row.message ?? ""),
     attachments: attachmentsOf(row.attachments, row.shares),
+    unsupported: row.is_unsupported === true,
   };
 }
 
@@ -374,7 +383,7 @@ export async function conversationMessages(
   const params = new URLSearchParams({
     fields:
       `messages.limit(${Math.min(100, Math.max(1, limit))})` +
-      "{id,created_time,from,message,attachments,shares}",
+      "{id,created_time,from,message,attachments,shares,is_unsupported}",
     access_token: token,
   });
   const body = await ig<{ messages?: { data?: unknown[] } }>(

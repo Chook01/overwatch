@@ -36,6 +36,8 @@ export interface MessageView {
   text: string;
   fromUs: boolean;
   attachments: IgAttachment[];
+  /** A kind Meta will not hand over: a voice note, a sticker, a reaction. */
+  unsupported: boolean;
 }
 
 export type ThreadsState = {
@@ -155,6 +157,7 @@ function toMessageViews(
     text: m.text,
     fromUs: m.fromId === selfId,
     attachments: m.attachments,
+    unsupported: m.unsupported,
   }));
 }
 
