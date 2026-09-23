@@ -1,4 +1,4 @@
-# Deploying Overwatch
+# Deploying GEMA
 
 Next.js in standalone mode, one container, one volume.
 
@@ -49,7 +49,7 @@ that explains nothing.
 
 ## What lives in the volume
 
-`overwatch-data` holds `data/`: the AI gateway key, WooCommerce and WordPress
+`gema-data` holds `data/`: the AI gateway key, WooCommerce and WordPress
 credentials, Instagram tokens, the extraction review queue, and the record of
 which shop orders and conversations already became orders.
 

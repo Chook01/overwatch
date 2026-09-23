@@ -5,13 +5,13 @@
 # argument because it is compiled into the browser bundle, and once at run time
 # for the server. They must match.
 services:
-  overwatch:
+  gema:
     build:
       context: .
       args:
         NEXT_PUBLIC_PB_URL: ${NEXT_PUBLIC_PB_URL:?set the PocketBase address}
-    image: overwatch:latest
-    container_name: overwatch
+    image: gema:latest
+    container_name: gema
     restart: unless-stopped
     ports:
       - "${PORT:-3100}:3000"
@@ -25,7 +25,7 @@ services:
       # Settings, Instagram tokens, review queue and import history. Losing
       # this means re-entering every credential, so it is a named volume and
       # not a bind mount into the stack directory.
-      - overwatch-data:/app/data
+      - gema-data:/app/data
 
 volumes:
-  overwatch-data:
+  gema-data:

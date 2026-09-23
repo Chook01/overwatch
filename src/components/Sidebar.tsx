@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
-import { Logo } from "./Logo";
+import { GemaMark } from "./GemaMark";
 import { ThemeToggle } from "./ThemeToggle";
 import { LogoutButton } from "./LogoutButton";
 
@@ -175,8 +175,8 @@ export function Sidebar({ name }: { name: string }) {
           </svg>
         </button>
         <Link href="/nalozi" className="flex items-center gap-2">
-          <Logo size={24} />
-          <span className="font-semibold">Graver Elite</span>
+          <GemaMark size={22} />
+          <span className="font-semibold">GEMA</span>
         </Link>
         <div className="ml-auto">
           <ThemeToggle />
@@ -200,8 +200,8 @@ export function Sidebar({ name }: { name: string }) {
         }`}
       >
         <div className="hidden h-14 shrink-0 items-center gap-2 border-b border-stone-200 px-4 lg:flex dark:border-stone-700">
-          <Logo size={26} />
-          <span className="font-semibold">Graver Elite</span>
+          <GemaMark size={24} />
+          <span className="font-semibold">GEMA</span>
         </div>
 
         <nav className="flex flex-col gap-4 p-3">

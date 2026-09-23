@@ -1,4 +1,4 @@
-# Overwatch — Graver Elite order manager
+# GEMA — Graver Elite Manufacture Assistant
 
 Next.js 16 (App Router) + React 19 + Tailwind v4 + NextAuth v5, talking to a
 PocketBase instance. No database of its own.
