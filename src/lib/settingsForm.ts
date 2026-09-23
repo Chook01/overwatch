@@ -36,6 +36,10 @@ export const SECTIONS = {
     productPrompt: z.string().trim().min(1, "Upute ne smiju biti prazne."),
     productStatus: z.enum(["draft", "publish"]),
   }),
+  instagram: z.object({
+    igAppId: z.string().trim(),
+    igApiVersion: z.string().trim().regex(/^v\d+\.\d+$/, "Verzija izgleda kao v23.0."),
+  }),
   objave: z.object({
     imageModel: z.string().trim(),
     imagePrompt: z.string().trim().min(1, "Upute ne smiju biti prazne."),
@@ -53,6 +57,7 @@ const SECRETS: Record<SectionName, (keyof Settings)[]> = {
   artikli: ["wpAppPassword"],
   // Nothing of its own: posts run on the gateway key from the extraction tab.
   objave: [],
+  instagram: ["igAppSecret"],
 };
 
 /** Tickboxes, which a browser omits from the form entirely when they are off. */

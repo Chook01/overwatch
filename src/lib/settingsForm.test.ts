@@ -35,6 +35,9 @@ const held: Settings = {
   imagePrompt: "UPUTE ZA SLIKU",
   captionPrompt: "UPUTE ZA OPIS",
   postAspect: "4:5",
+  igAppId: "2386821805185117",
+  igAppSecret: "ig_secret",
+  igApiVersion: "v23.0",
 };
 
 function form(section: string, fields: Record<string, string>): FormData {
@@ -161,7 +164,22 @@ test("saving the posts tab keeps every secret in the file", () => {
   assert.equal(next.apiKey, "vck_live_secret");
   assert.equal(next.wooSecret, "cs_secret");
   assert.equal(next.wpAppPassword, "abcd efgh ijkl mnop");
+  assert.equal(next.igAppSecret, "ig_secret");
   assert.equal(next.postAspect, "1:1");
+});
+
+test("the Instagram tab owns its secret and nothing else", () => {
+  const next = apply(form("instagram", { igAppId: "999", igApiVersion: "v24.0" }));
+  assert.equal(next.igAppId, "999");
+  assert.equal(next.igApiVersion, "v24.0");
+  assert.equal(next.igAppSecret, "ig_secret");
+  assert.equal(next.apiKey, "vck_live_secret");
+  assert.equal(next.wooSecret, "cs_secret");
+});
+
+test("a malformed Graph version is refused before it reaches Meta", () => {
+  const bad = applySection(held, "instagram", form("instagram", { igAppId: "", igApiVersion: "23" }));
+  assert.equal(bad.ok, false);
 });
 
 test("an invalid field is refused and nothing is written", () => {

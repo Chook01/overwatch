@@ -177,6 +177,22 @@ const Settings = z.object({
   captionPrompt: z.string().default(DEFAULT_CAPTION_PROMPT),
   /** Instagram's feed formats. 4:5 is the tallest the feed will not crop. */
   postAspect: z.enum(["1:1", "4:5", "9:16"]).default("4:5"),
+
+  /**
+   * Instagram, on the Instagram Login path: tokens are generated in the App
+   * Dashboard for accounts we own, so there is no login flow to run and no
+   * App Review to pass. The app id is not secret; the secret is, and is only
+   * needed to turn a short-lived token into a long-lived one.
+   */
+  igAppId: z.string().trim().default(""),
+  igAppSecret: z.string().default(""),
+  /**
+   * Which Graph version to call. A setting rather than a constant because
+   * Meta retires versions on a schedule, and the symptom is every call
+   * failing at once — something an operator should be able to fix without a
+   * deploy.
+   */
+  igApiVersion: z.string().trim().default("v23.0"),
 });
 
 export type Settings = z.infer<typeof Settings>;
@@ -184,7 +200,7 @@ export type Settings = z.infer<typeof Settings>;
 /** What a client component is allowed to see: everything but the secrets. */
 export type ClientSettings = Omit<
   Settings,
-  "apiKey" | "wooKey" | "wooSecret" | "wpAppPassword"
+  "apiKey" | "wooKey" | "wooSecret" | "wpAppPassword" | "igAppSecret"
 > & {
   hasApiKey: boolean;
   apiKeyHint: string;
@@ -192,6 +208,7 @@ export type ClientSettings = Omit<
   wooKeyHint: string;
   hasWooSecret: boolean;
   hasWpAppPassword: boolean;
+  hasIgAppSecret: boolean;
 };
 
 const FILE = path.join(process.cwd(), "data", "settings.json");
@@ -232,7 +249,9 @@ export function hintFor(apiKey: string): string {
 }
 
 export async function readClientSettings(): Promise<ClientSettings> {
-  const { apiKey, wooKey, wooSecret, wpAppPassword, ...rest } = await readSettings();
+  const {
+    apiKey, wooKey, wooSecret, wpAppPassword, igAppSecret, ...rest
+  } = await readSettings();
   return {
     ...rest,
     hasApiKey: apiKey.length > 0,
@@ -243,6 +262,7 @@ export async function readClientSettings(): Promise<ClientSettings> {
     hasWooSecret: wooSecret.length > 0,
     // Nor for the application password, which is a password for a real account.
     hasWpAppPassword: wpAppPassword.length > 0,
+    hasIgAppSecret: igAppSecret.length > 0,
   };
 }
 

@@ -2,9 +2,13 @@
 
 import { useActionState, useState } from "react";
 import type { ClientSettings } from "@/lib/settings";
+import { daysLeft } from "@/lib/instagram";
+import type { IgAccountView } from "@/lib/instagramAccounts";
 import {
-  saveSettings, testExtraction, testShop, testWordPress,
-  type SaveState, type ShopTestState, type TestState, type WpTestState,
+  connectInstagram, disconnectInstagram, refreshInstagram, saveSettings,
+  testExtraction, testInstagram, testShop, testWordPress,
+  type IgState, type SaveState, type ShopTestState, type TestState,
+  type WpTestState,
 } from "./actions";
 
 const card =
@@ -23,11 +27,12 @@ Mrkonjić Grad
 Podorugla bb
 065/293-296`;
 
-type Tab = "prepoznavanje" | "trgovina" | "artikli" | "objave" | "veza";
+type Tab =
+  | "prepoznavanje" | "trgovina" | "artikli" | "objave" | "instagram" | "veza";
 
 export function SettingsTabs({
   settings, connection, pbUrl, account, defaultPrompt, defaultProductPrompt,
-  defaultImagePrompt, defaultCaptionPrompt,
+  defaultImagePrompt, defaultCaptionPrompt, igAccounts,
 }: {
   settings: ClientSettings;
   /** Handed down rather than copied: lib/settings is server-only, and a second
@@ -36,6 +41,7 @@ export function SettingsTabs({
   defaultProductPrompt: string;
   defaultImagePrompt: string;
   defaultCaptionPrompt: string;
+  igAccounts: IgAccountView[];
   connection: { ok: true; orders: number } | { ok: false; message: string };
   pbUrl: string;
   account: { name: string; username: string; selfOnly: boolean };
@@ -54,6 +60,7 @@ export function SettingsTabs({
           ["trgovina", "Web Shop"],
           ["artikli", "Artikli"],
           ["objave", "Objave"],
+          ["instagram", "Instagram"],
           ["veza", "Veza i račun"],
         ] as const).map(([id, label]) => (
           <button
@@ -86,6 +93,9 @@ export function SettingsTabs({
           defaultImagePrompt={defaultImagePrompt}
           defaultCaptionPrompt={defaultCaptionPrompt}
         />
+      )}
+      {tab === "instagram" && (
+        <InstagramTab settings={settings} initialAccounts={igAccounts} />
       )}
       {tab === "veza" && (
         <ConnectionTab connection={connection} pbUrl={pbUrl} account={account} />
@@ -657,6 +667,174 @@ function PostsTab({
         {state.error && <span className="text-sm text-red-700 dark:text-red-400">{state.error}</span>}
       </div>
     </form>
+  );
+}
+
+function InstagramTab({
+  settings, initialAccounts,
+}: {
+  settings: ClientSettings;
+  initialAccounts: IgAccountView[];
+}) {
+  const [state, action, saving] = useActionState<SaveState, FormData>(saveSettings, {});
+  const [accounts, setAccounts] = useState(initialAccounts);
+  const [token, setToken] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<IgState | null>(null);
+
+  async function run(work: () => Promise<IgState>) {
+    setBusy(true);
+    const next = await work();
+    setBusy(false);
+    setResult(next);
+    if (next.accounts) setAccounts(next.accounts);
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <form action={action} className="flex flex-col gap-4">
+        <input type="hidden" name="section" value="instagram" />
+
+        <section className={card}>
+          <h2 className={legend}>Aplikacija</h2>
+          <p className="mb-3 text-xs leading-relaxed text-stone-500 dark:text-stone-400">
+            Iz Meta App Dashboarda, Instagram API → <em>API setup with Instagram
+            login</em>. Ovim putem se čitaju poruke i komentari; statistika
+            stranice traži postavu preko Facebook logina i povezanu stranicu.
+          </p>
+
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Field label="Instagram app ID" htmlFor="igAppId" hint="Nije tajna.">
+              <input id="igAppId" name="igAppId" defaultValue={settings.igAppId}
+                placeholder="2386821805185117" className={field} />
+            </Field>
+
+            <div>
+              <Field
+                label="Instagram app secret"
+                htmlFor="igAppSecret"
+                hint={
+                  settings.hasIgAppSecret
+                    ? "Spremljena. Prazno = nepromijenjena."
+                    : "Treba samo za zamjenu kratkoročnog tokena."
+                }
+              >
+                <input id="igAppSecret" name="igAppSecret" type="password"
+                  autoComplete="off"
+                  placeholder={settings.hasIgAppSecret ? "•••••••••••••" : ""}
+                  className={field} />
+              </Field>
+              {settings.hasIgAppSecret && (
+                <label className="mt-2 flex items-center gap-2.5 text-sm text-stone-700 dark:text-stone-300">
+                  <input type="checkbox" name="clearIgAppSecret"
+                    className="size-4 accent-brass-600 dark:accent-brass-400" />
+                  Obriši tajnu
+                </label>
+              )}
+            </div>
+
+            <Field
+              label="Verzija Graph API-ja"
+              htmlFor="igApiVersion"
+              hint="Meta povlači stare verzije; tada sve staje odjednom."
+            >
+              <input id="igApiVersion" name="igApiVersion"
+                defaultValue={settings.igApiVersion} placeholder="v23.0"
+                className={field} />
+            </Field>
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <button type="submit" disabled={saving}
+              className="rounded-md bg-brass-600 px-4 py-2 text-sm font-medium text-white hover:bg-brass-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-600 focus-visible:ring-offset-2 disabled:opacity-60 dark:bg-brass-400 dark:text-stone-900 dark:hover:bg-brass-300 dark:focus-visible:ring-offset-stone-950">
+              {saving ? "Spremanje…" : "Spremi postavke"}
+            </button>
+            {state.ok && <span className="text-sm text-emerald-700 dark:text-emerald-400">{state.ok}</span>}
+            {state.error && <span className="text-sm text-red-700 dark:text-red-400">{state.error}</span>}
+          </div>
+        </section>
+      </form>
+
+      <section className={card}>
+        <h2 className={legend}>Povezani računi</h2>
+
+        {accounts.length === 0 ? (
+          <p className="text-sm text-stone-500 dark:text-stone-400">
+            Nijedan račun još nije povezan.
+          </p>
+        ) : (
+          <ul className="flex flex-col gap-2">
+            {accounts.map((account) => {
+              const left = daysLeft(account.expiresAt);
+              const urgent = left !== null && left <= 10;
+              return (
+                <li key={account.userId}
+                  className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-stone-200 px-3 py-2 dark:border-stone-700">
+                  <span className="font-medium">@{account.username}</span>
+                  <span
+                    className={`text-xs tabular-nums ${
+                      urgent
+                        ? "text-red-700 dark:text-red-400"
+                        : "text-stone-500 dark:text-stone-400"
+                    }`}
+                  >
+                    {left === null ? "istek nepoznat" : `token vrijedi još ${left} dana`}
+                  </span>
+                  <span className="ml-auto flex gap-2">
+                    <button type="button" disabled={busy}
+                      onClick={() => run(() => refreshInstagram(account.userId))}
+                      className="rounded-md border border-stone-300 px-2.5 py-1 text-xs text-stone-700 hover:bg-stone-100 disabled:opacity-50 dark:border-stone-600 dark:text-stone-300 dark:hover:bg-stone-800">
+                      Produži
+                    </button>
+                    <button type="button" disabled={busy}
+                      onClick={() => run(() => disconnectInstagram(account.userId))}
+                      className="rounded-md border border-red-300 px-2.5 py-1 text-xs text-red-700 hover:bg-red-50 disabled:opacity-50 dark:border-red-800 dark:text-red-400 dark:hover:bg-red-950/40">
+                      Ukloni
+                    </button>
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+
+        <div className="mt-4 border-t border-stone-200 pt-4 dark:border-stone-700">
+          <Field
+            label="Dodaj račun"
+            htmlFor="igToken"
+            hint="Zalijepite token iz koraka „Generate access tokens”. Token sam kaže kojem računu pripada."
+          >
+            <input id="igToken" name="igToken" type="password" autoComplete="off"
+              value={token} onChange={(e) => setToken(e.target.value)}
+              placeholder="IGAA…" className={field} />
+          </Field>
+
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            <button type="button" disabled={busy || token.trim() === ""}
+              onClick={() => run(async () => {
+                const next = await connectInstagram(token);
+                if (!next.error) setToken("");
+                return next;
+              })}
+              className="rounded-md bg-brass-600 px-4 py-2 text-sm font-medium text-white hover:bg-brass-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-600 focus-visible:ring-offset-2 disabled:opacity-50 dark:bg-brass-400 dark:text-stone-900 dark:hover:bg-brass-300 dark:focus-visible:ring-offset-stone-950">
+              {busy ? "Provjeravam…" : "Poveži račun"}
+            </button>
+            <button type="button" disabled={busy || accounts.length === 0}
+              onClick={() => run(testInstagram)}
+              className="rounded-md border border-stone-300 px-4 py-2 text-sm text-stone-700 hover:bg-stone-100 disabled:opacity-50 dark:border-stone-600 dark:text-stone-300 dark:hover:bg-stone-800">
+              Provjeri vezu
+            </button>
+          </div>
+
+          {result?.ok && (
+            <p className="mt-3 text-sm text-emerald-700 dark:text-emerald-400">{result.ok}</p>
+          )}
+          {result?.error && (
+            <p className="mt-3 text-sm text-red-700 dark:text-red-400">{result.error}</p>
+          )}
+        </div>
+      </section>
+    </div>
   );
 }
 

@@ -6,6 +6,14 @@ import { readSettings, writeSettings, hintFor } from "@/lib/settings";
 import { applySection } from "@/lib/settingsForm";
 import { pingWoo, WooError } from "@/lib/woocommerce";
 import { pingWordPress, WpError } from "@/lib/wordpress";
+import {
+  daysLeft, exchangeIgToken, igIdentity, IgError, refreshIgToken,
+  type TokenLife,
+} from "@/lib/instagram";
+import {
+  getAccount, putAccount, readAccounts, removeAccount, toView,
+  type IgAccountView,
+} from "@/lib/instagramAccounts";
 
 export type SaveState = { ok?: string; error?: string; apiKeyHint?: string };
 
@@ -148,4 +156,145 @@ export async function testWordPress(): Promise<WpTestState> {
   } catch (error) {
     return { error: error instanceof WpError ? error.message : "Provjera nije uspjela." };
   }
+}
+
+/* ------------------------------------------------------------ Instagram */
+
+export type IgState = {
+  accounts?: IgAccountView[];
+  ok?: string;
+  error?: string;
+};
+
+export async function listInstagram(): Promise<IgState> {
+  if (!(await auth())?.user) return { error: "Niste prijavljeni." };
+  return { accounts: (await readAccounts()).map(toView) };
+}
+
+/**
+ * Connect an account from a token pasted out of the App Dashboard.
+ *
+ * The token identifies itself — one call says which account it belongs to —
+ * so nothing has to be typed twice and a token pasted into the wrong row is
+ * impossible.
+ *
+ * Its lifetime is worked out rather than assumed. A long-lived token refreshes
+ * and reports 60 days; a short-lived one refuses that and has to be exchanged,
+ * which needs the app secret. When neither works the token is still kept, with
+ * the expiry recorded as unknown, because a working token with no known expiry
+ * is far better than a refusal.
+ */
+export async function connectInstagram(rawToken: string): Promise<IgState> {
+  if (!(await auth())?.user) return { error: "Niste prijavljeni." };
+
+  const token = rawToken.trim();
+  if (!token) return { error: "Zalijepite token." };
+
+  const settings = await readSettings();
+
+  let identity;
+  try {
+    identity = await igIdentity(token, settings);
+  } catch (error) {
+    return {
+      error: error instanceof IgError ? error.message : "Token nije prihvaćen.",
+    };
+  }
+  if (!identity.userId) return { error: "Instagram nije vratio oznaku računa." };
+
+  let life: TokenLife = { token, expiresAt: null };
+  let note = "Token je spremljen, ali Instagram nije rekao dokad vrijedi.";
+
+  try {
+    life = await refreshIgToken(token);
+    note = "Token je dugoročan i produžen za još 60 dana.";
+  } catch {
+    if (settings.igAppSecret) {
+      try {
+        life = await exchangeIgToken(token, settings.igAppSecret);
+        note = "Kratkoročni token je zamijenjen dugoročnim.";
+      } catch {
+        // Both refused: kept as it is, with the expiry unknown.
+      }
+    }
+  }
+
+  await putAccount({
+    userId: identity.userId,
+    username: identity.username,
+    token: life.token,
+    expiresAt: life.expiresAt,
+    connectedAt: new Date().toISOString(),
+    refreshedAt: life.expiresAt ? new Date().toISOString() : null,
+  });
+
+  revalidatePath("/postavke");
+  return {
+    accounts: (await readAccounts()).map(toView),
+    ok: `Povezan @${identity.username}. ${note}`,
+  };
+}
+
+export async function refreshInstagram(userId: string): Promise<IgState> {
+  if (!(await auth())?.user) return { error: "Niste prijavljeni." };
+
+  const account = await getAccount(userId);
+  if (!account) return { error: "Račun nije pronađen." };
+
+  try {
+    const life = await refreshIgToken(account.token);
+    await putAccount({
+      ...account,
+      token: life.token,
+      expiresAt: life.expiresAt ?? account.expiresAt,
+      refreshedAt: new Date().toISOString(),
+    });
+  } catch (error) {
+    return {
+      accounts: (await readAccounts()).map(toView),
+      error:
+        error instanceof IgError
+          ? `Produženje nije uspjelo: ${error.message}`
+          : "Produženje nije uspjelo.",
+    };
+  }
+
+  revalidatePath("/postavke");
+  return {
+    accounts: (await readAccounts()).map(toView),
+    ok: "Token je produžen.",
+  };
+}
+
+export async function disconnectInstagram(userId: string): Promise<IgState> {
+  if (!(await auth())?.user) return { error: "Niste prijavljeni." };
+  await removeAccount(userId);
+  revalidatePath("/postavke");
+  return { accounts: (await readAccounts()).map(toView), ok: "Račun je uklonjen." };
+}
+
+/** One real call per connected account, naming who answered. */
+export async function testInstagram(): Promise<IgState> {
+  if (!(await auth())?.user) return { error: "Niste prijavljeni." };
+
+  const settings = await readSettings();
+  const accounts = await readAccounts();
+  if (accounts.length === 0) return { error: "Nije povezan nijedan račun." };
+
+  const lines: string[] = [];
+  for (const account of accounts) {
+    try {
+      const identity = await igIdentity(account.token, settings);
+      const left = daysLeft(account.expiresAt);
+      lines.push(
+        `@${identity.username} (${identity.accountType || "?"})` +
+          (left === null ? " — vrijedi nepoznato dokad" : ` — još ${left} dana`),
+      );
+    } catch (error) {
+      lines.push(
+        `@${account.username} — ${error instanceof IgError ? error.message : "ne odgovara"}`,
+      );
+    }
+  }
+  return { accounts: accounts.map(toView), ok: lines.join(" · ") };
 }
