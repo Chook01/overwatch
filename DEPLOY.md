@@ -14,7 +14,14 @@ run, serving `/prijava` with 200 and redirecting `/nalozi` to sign-in.
 | | |
 | --- | --- |
 | Repository URL | `https://github.com/Chook01/overwatch` |
+| Repository reference | `refs/heads/main` |
 | Compose path | `docker-compose.yml` |
+| Authentication | on — username `Chook01`, and a GitHub token (below) |
+
+The repository is private, so Portainer needs a token to clone it. On GitHub:
+**Settings → Developer settings → Personal access tokens → Fine-grained
+tokens → Generate new token**, repository access *Only select repositories*
+→ this one, permission **Contents: Read-only**. Nothing broader is needed.
 
 Then add these under **Environment variables**:
 
@@ -49,13 +56,26 @@ that explains nothing.
 
 ## What lives in the volume
 
-`gema-data` holds `data/`: the AI gateway key, WooCommerce and WordPress
+The volume holds `data/`: the AI gateway key, WooCommerce and WordPress
 credentials, Instagram tokens, the extraction review queue, and the record of
 which shop orders and conversations already became orders.
 
 It is deliberately **not** in the image and **not** in the repository. Back it
 up; losing it means re-entering every credential and re-importing threads that
 are already done.
+
+Portainer prefixes volume names with the stack name, so a stack called `gema`
+creates `gema_gema-data`. That is the name to look for under **Volumes**.
+
+A fresh deployment starts with it empty: every credential is entered again in
+Postavke, or the local `data/` folder is copied in once:
+
+    docker cp ./data/. gema:/app/data/
+    docker exec -u root gema chown -R nextjs:nodejs /app/data
+    docker restart gema
+
+The `chown` matters: `docker cp` writes files as root, and the app runs as an
+unprivileged user that could then read its settings but never save them.
 
 ## Credentials are never baked into the image
 
