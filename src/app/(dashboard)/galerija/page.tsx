@@ -1,3 +1,4 @@
+import { featureOff } from "@/components/FeatureOff";
 import Image from "next/image";
 import Link from "next/link";
 import { auth } from "@/auth";
@@ -9,6 +10,9 @@ import { STATUS_LABEL } from "@/lib/labels";
 const PER_PAGE = 60;
 
 export default async function GalerijaPage(props: PageProps<"/galerija">) {
+  const off = await featureOff("galerija");
+  if (off) return off;
+
   const params = await props.searchParams;
   const raw = Array.isArray(params.stranica) ? params.stranica[0] : params.stranica;
   const requested = Math.max(1, Number.parseInt(raw ?? "", 10) || 1);

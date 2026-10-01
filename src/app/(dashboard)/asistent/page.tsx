@@ -1,3 +1,4 @@
+import { featureOff } from "@/components/FeatureOff";
 import Link from "next/link";
 import { readSettings } from "@/lib/settings";
 import { loadChat } from "./actions";
@@ -6,6 +7,9 @@ import { Chat } from "./Chat";
 export const dynamic = "force-dynamic";
 
 export default async function AsistentPage() {
+  const off = await featureOff("asistent");
+  if (off) return off;
+
   const settings = await readSettings();
   const missing: string[] = [];
   if (!settings.apiKey) missing.push("API ključ");
@@ -27,7 +31,7 @@ export default async function AsistentPage() {
       {missing.length > 0 && (
         <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300">
           Nedostaje: {missing.join(", ")}.{" "}
-          <Link href="/postavke" className="underline">Otvorite Postavke</Link>.
+          <Link href="/postavke?odjeljak=asistent" className="underline">Otvorite Postavke</Link>.
         </p>
       )}
 

@@ -38,9 +38,9 @@ export async function saveSettings(
     };
   }
 
-  revalidatePath("/postavke");
-  revalidatePath("/artikli");
-  revalidatePath("/asistent");
+  // The whole app, not one page: switching a feature off changes the menu in
+  // the shared layout, and a key or model change affects every tool's page.
+  revalidatePath("/", "layout");
   return {
     ok: result.cleared.length > 0 ? "Spremljeno. Ključ je obrisan." : "Spremljeno.",
     apiKeyHint: hintFor(result.settings.apiKey),

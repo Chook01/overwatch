@@ -1,6 +1,8 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { Fragment, useActionState, useState } from "react";
+import { FEATURES, type FeatureId } from "@/lib/features";
+import type { Section } from "./sections";
 import type { ClientSettings } from "@/lib/settings";
 import { daysLeft } from "@/lib/instagram";
 import type { IgAccountView } from "@/lib/instagramAccounts";
@@ -27,12 +29,79 @@ Mrkonjić Grad
 Podorugla bb
 065/293-296`;
 
-type Tab =
-  | "prepoznavanje" | "trgovina" | "artikli" | "objave" | "asistent" | "instagram" | "veza";
+
+const NAV: { heading: string; items: { id: Section; label: string }[] }[] = [
+  { heading: "Općenito", items: [{ id: "znacajke", label: "Značajke" }, { id: "veza", label: "Račun i baza" }] },
+  {
+    heading: "Povezivanje",
+    items: [{ id: "ai", label: "AI servis" }, { id: "trgovina", label: "Web Shop" }, { id: "instagram", label: "Instagram" }],
+  },
+  {
+    heading: "Alati",
+    items: [
+      { id: "prepoznavanje", label: "Prepoznavanje" }, { id: "artikli", label: "Artikli" },
+      { id: "objave", label: "Objave" }, { id: "asistent", label: "Asistent" },
+    ],
+  },
+];
+
+const INTRO: Record<Section, string> = {
+  znacajke: "Što se pojavljuje u izborniku. Isključen alat ne briše ništa — vraća se s istim podacima.",
+  veza: "Baza naloga i račun kojim ste prijavljeni.",
+  ai: "Servis i ključ preko kojih idu svi pozivi modelima. Svaki alat bira svoj model u svom odjeljku.",
+  trgovina: "WooCommerce ključevi i WordPress prijava za slike — ista stranica, dva ulaza.",
+  instagram: "Instagram računi za poruke i objave.",
+  prepoznavanje: "Čitanje cijene, kupca i stavki iz slobodnog opisa naloga.",
+  artikli: "Prijedlog artikla iz fotografije gotovog rada.",
+  objave: "Slika i opis za Instagram iz fotografije rada.",
+  asistent: "Razgovor koji čita trgovinu i naloge i predlaže promjene.",
+};
+
+type Readiness = { tone: "ok" | "missing" | "off"; text: string } | null;
+
+/** What each menu entry says about itself, so a gap shows before it is opened. */
+function readiness(id: Section, s: ClientSettings, igAccounts: number): Readiness {
+  const off = (f: FeatureId) => s.disabledFeatures.includes(f);
+  const shop = Boolean(s.wooUrl && s.hasWooKey && s.hasWooSecret);
+  switch (id) {
+    case "ai":
+      return s.hasApiKey ? { tone: "ok", text: "povezano" } : { tone: "missing", text: "nema ključa" };
+    case "trgovina":
+      return shop ? { tone: "ok", text: "povezano" } : { tone: "missing", text: "nije postavljeno" };
+    case "instagram":
+      return igAccounts > 0
+        ? { tone: "ok", text: igAccounts === 1 ? "1 račun" : `${igAccounts} računa` }
+        : { tone: "missing", text: "nema računa" };
+    case "prepoznavanje":
+      if (off("prepoznavanje")) return { tone: "off", text: "isključeno" };
+      return s.model ? null : { tone: "missing", text: "nema modela" };
+    case "artikli":
+      if (off("artikli")) return { tone: "off", text: "isključeno" };
+      return s.visionModel ? null : { tone: "missing", text: "nema modela" };
+    case "objave":
+      if (off("objave")) return { tone: "off", text: "isključeno" };
+      return s.imageModel ? null : { tone: "missing", text: "nema modela" };
+    case "asistent":
+      if (off("asistent")) return { tone: "off", text: "isključeno" };
+      return s.assistantModel ? null : { tone: "missing", text: "nema modela" };
+    case "znacajke":
+      return s.disabledFeatures.length
+        ? { tone: "off", text: `${s.disabledFeatures.length} isključeno` }
+        : null;
+    default:
+      return null;
+  }
+}
+
+const DOT: Record<NonNullable<Readiness>["tone"], string> = {
+  ok: "bg-emerald-500",
+  missing: "border border-amber-500 bg-transparent",
+  off: "bg-stone-300 dark:bg-stone-600",
+};
 
 export function SettingsTabs({
   settings, connection, pbUrl, account, defaultPrompt, defaultProductPrompt,
-  defaultImagePrompt, defaultCaptionPrompt, igAccounts,
+  defaultImagePrompt, defaultCaptionPrompt, igAccounts, initialSection,
 }: {
   settings: ClientSettings;
   /** Handed down rather than copied: lib/settings is server-only, and a second
@@ -45,64 +114,272 @@ export function SettingsTabs({
   connection: { ok: true; orders: number } | { ok: false; message: string };
   pbUrl: string;
   account: { name: string; username: string; selfOnly: boolean };
+  initialSection: Section;
 }) {
-  const [tab, setTab] = useState<Tab>("prepoznavanje");
+  const [section, setSection] = useState<Section>(initialSection);
+
+  function open(id: Section) {
+    setSection(id);
+    // In the address, so a page can link straight to the section it needs
+    // and a reload stays put — without a server round trip per click.
+    window.history.replaceState(null, "", `?odjeljak=${id}`);
+  }
+
+  const title = NAV.flatMap((g) => g.items).find((i) => i.id === section)?.label ?? "";
+  const featureOff =
+    (section === "prepoznavanje" || section === "artikli" || section === "objave" || section === "asistent") &&
+    settings.disabledFeatures.includes(section);
 
   return (
-    <div className="flex flex-col gap-4">
-      <div
-        role="tablist"
-        aria-label="Postavke"
-        className="flex w-max overflow-hidden rounded-md border border-stone-300 dark:border-stone-600"
-      >
-        {([
-          ["prepoznavanje", "Prepoznavanje iz opisa"],
-          ["trgovina", "Web Shop"],
-          ["artikli", "Artikli"],
-          ["objave", "Objave"],
-          ["asistent", "Asistent"],
-          ["instagram", "Instagram"],
-          ["veza", "Veza i račun"],
-        ] as const).map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            aria-selected={tab === id}
-            onClick={() => setTab(id)}
-            className={`px-4 py-2 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-600 focus-visible:ring-inset ${
-              tab === id
-                ? "bg-brass-600 font-medium text-white dark:bg-brass-400 dark:text-stone-900"
-                : "bg-white text-stone-500 hover:bg-stone-50 dark:bg-stone-900 dark:text-stone-400 dark:hover:bg-stone-800"
-            }`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+    <div className="grid gap-6 lg:grid-cols-[13rem_minmax(0,1fr)]">
+      {/* Below lg a menu of nine entries would push the form off the first
+          screen; a select keeps every section one tap away. */}
+      <label className="flex flex-col gap-1.5 lg:hidden">
+        <span className="text-xs font-medium tracking-wide text-stone-400 uppercase dark:text-stone-500">Odjeljak</span>
+        <select value={section} onChange={(e) => open(e.target.value as Section)} className={field}>
+          {NAV.map((g) => (
+            <optgroup key={g.heading} label={g.heading}>
+              {g.items.map((i) => {
+                const r = readiness(i.id, settings, igAccounts.length);
+                return <option key={i.id} value={i.id}>{i.label}{r ? ` — ${r.text}` : ""}</option>;
+              })}
+            </optgroup>
+          ))}
+        </select>
+      </label>
 
-      {tab === "prepoznavanje" && (
-        <ExtractionTab settings={settings} defaultPrompt={defaultPrompt} />
-      )}
-      {tab === "trgovina" && <ShopTab settings={settings} />}
-      {tab === "artikli" && (
-        <ArticlesTab settings={settings} defaultPrompt={defaultProductPrompt} />
-      )}
-      {tab === "objave" && (
-        <PostsTab
-          settings={settings}
-          defaultImagePrompt={defaultImagePrompt}
-          defaultCaptionPrompt={defaultCaptionPrompt}
-        />
-      )}
-      {tab === "asistent" && <AssistantTab settings={settings} />}
-      {tab === "instagram" && (
-        <InstagramTab settings={settings} initialAccounts={igAccounts} />
-      )}
-      {tab === "veza" && (
-        <ConnectionTab connection={connection} pbUrl={pbUrl} account={account} />
-      )}
+      <nav aria-label="Odjeljci postavki" className="hidden flex-col gap-5 self-start lg:sticky lg:top-6 lg:flex">
+        {NAV.map((g) => (
+          <div key={g.heading} className="flex flex-col gap-0.5">
+            <h2 className="px-3 pb-1 text-[11px] font-medium tracking-wide text-stone-400 uppercase dark:text-stone-500">
+              {g.heading}
+            </h2>
+            {g.items.map((i) => {
+              const r = readiness(i.id, settings, igAccounts.length);
+              const active = section === i.id;
+              return (
+                <button
+                  key={i.id}
+                  type="button"
+                  onClick={() => open(i.id)}
+                  aria-current={active ? "page" : undefined}
+                  className={`flex items-center gap-2 rounded-md px-3 py-1.5 text-left text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-600 ${
+                    active
+                      ? "bg-brass-50 font-medium text-brass-800 dark:bg-stone-800 dark:text-brass-300"
+                      : "text-stone-600 hover:bg-stone-100 hover:text-stone-900 dark:text-stone-400 dark:hover:bg-stone-800 dark:hover:text-stone-100"
+                  }`}
+                >
+                  <span className={r?.tone === "off" ? "text-stone-400 dark:text-stone-500" : undefined}>{i.label}</span>
+                  {r && (
+                    <span className="ml-auto flex items-center gap-1.5 text-[11px] font-normal text-stone-400 dark:text-stone-500" title={r.text}>
+                      {r.tone !== "ok" && <span className="hidden xl:inline">{r.text}</span>}
+                      <span className={`size-1.5 shrink-0 rounded-full ${DOT[r.tone]}`} aria-hidden />
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        ))}
+      </nav>
+
+      <div className="flex min-w-0 flex-col gap-4">
+        <header className="flex flex-col gap-0.5">
+          <h2 className="text-base font-semibold text-stone-900 dark:text-stone-100">{title}</h2>
+          <p className="max-w-[65ch] text-sm text-stone-500 dark:text-stone-400">{INTRO[section]}</p>
+        </header>
+
+        {featureOff && (
+          <p className="rounded-md border border-stone-300 bg-stone-50 px-3 py-2 text-sm text-stone-600 dark:border-stone-600 dark:bg-stone-800/60 dark:text-stone-300">
+            Ovaj alat je isključen i ne vidi se u izborniku. Postavke se i dalje mogu mijenjati.{" "}
+            <button type="button" onClick={() => open("znacajke")} className="text-brass-700 underline dark:text-brass-300">
+              Uključi u Značajkama
+            </button>
+          </p>
+        )}
+
+        {section === "znacajke" && <FeaturesTab settings={settings} igAccounts={igAccounts.length} onOpen={open} />}
+        {section === "veza" && <ConnectionTab connection={connection} pbUrl={pbUrl} account={account} />}
+        {section === "ai" && <AiTab settings={settings} />}
+        {section === "trgovina" && <ShopTab settings={settings} />}
+        {section === "instagram" && <InstagramTab settings={settings} initialAccounts={igAccounts} />}
+        {section === "prepoznavanje" && <ExtractionTab settings={settings} defaultPrompt={defaultPrompt} />}
+        {section === "artikli" && <ArticlesTab settings={settings} defaultPrompt={defaultProductPrompt} />}
+        {section === "objave" && (
+          <PostsTab settings={settings} defaultImagePrompt={defaultImagePrompt} defaultCaptionPrompt={defaultCaptionPrompt} />
+        )}
+        {section === "asistent" && <AssistantTab settings={settings} />}
+      </div>
     </div>
+  );
+}
+
+/** What a tool needs before it can work, read off the settings. */
+function needsFor(id: FeatureId, s: ClientSettings, igAccounts: number): { label: string; ok: boolean; section: Section }[] {
+  const ai = { label: "AI ključ", ok: s.hasApiKey, section: "ai" as Section };
+  const shop = { label: "Web Shop", ok: Boolean(s.wooUrl && s.hasWooKey && s.hasWooSecret), section: "trgovina" as Section };
+  switch (id) {
+    case "poruke": return [{ label: "Instagram račun", ok: igAccounts > 0, section: "instagram" }];
+    case "trgovina": return [shop];
+    case "objave": return [ai, { label: "model za slike", ok: Boolean(s.imageModel), section: "objave" }];
+    case "artikli": return [
+      ai, shop,
+      { label: "WordPress prijava", ok: Boolean(s.wpUser && s.hasWpAppPassword), section: "trgovina" },
+      { label: "slikovni model", ok: Boolean(s.visionModel), section: "artikli" },
+    ];
+    case "asistent": return [ai, shop, { label: "model", ok: Boolean(s.assistantModel), section: "asistent" }];
+    case "prepoznavanje": return [ai, { label: "model", ok: Boolean(s.model), section: "prepoznavanje" }];
+    default: return [];
+  }
+}
+
+function FeaturesTab({
+  settings, igAccounts, onOpen,
+}: {
+  settings: ClientSettings;
+  igAccounts: number;
+  onOpen: (id: Section) => void;
+}) {
+  const [state, action, saving] = useActionState<SaveState, FormData>(saveSettings, {});
+
+  return (
+    <form action={action} className="flex flex-col gap-4">
+      <input type="hidden" name="section" value="znacajke" />
+
+      <ul className="divide-y divide-stone-100 rounded-lg border border-stone-200 bg-white dark:divide-stone-800 dark:border-stone-700 dark:bg-stone-900">
+        {FEATURES.map((f) => {
+          const needs = needsFor(f.id, settings, igAccounts);
+          const missing = needs.filter((n) => !n.ok);
+          return (
+            <li key={f.id} className="flex items-start gap-4 px-4 py-3">
+              <div className="min-w-0 flex-1">
+                <label htmlFor={`feature_${f.id}`} className="text-sm font-medium text-stone-900 dark:text-stone-100">
+                  {f.label}
+                </label>
+                <p className="mt-0.5 text-xs text-stone-500 dark:text-stone-400">{f.description}</p>
+                {missing.length > 0 && (
+                  <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">
+                    Nedostaje:{" "}
+                    {missing.map((n, i) => (
+                      <Fragment key={n.label}>
+                        {i > 0 && ", "}
+                        <button type="button" onClick={() => onOpen(n.section)} className="underline hover:no-underline">
+                          {n.label}
+                        </button>
+                      </Fragment>
+                    ))}
+                  </p>
+                )}
+              </div>
+              <Switch id={`feature_${f.id}`} name={`feature_${f.id}`} defaultChecked={!settings.disabledFeatures.includes(f.id)} />
+            </li>
+          );
+        })}
+      </ul>
+
+      <p className="text-xs text-stone-500 dark:text-stone-400">
+        Nalozi, Novi nalog i Postavke uvijek su uključeni.
+      </p>
+
+      <SaveBar saving={saving} state={state} />
+    </form>
+  );
+}
+
+/** A tickbox drawn as a switch: same form value, reads as on/off at a glance. */
+function Switch({ id, name, defaultChecked }: { id: string; name: string; defaultChecked: boolean }) {
+  return (
+    <span className="relative mt-0.5 inline-flex shrink-0">
+      <input id={id} name={name} type="checkbox" defaultChecked={defaultChecked} className="peer sr-only" />
+      <span
+        aria-hidden
+        className="h-5 w-9 rounded-full bg-stone-300 transition-colors peer-checked:bg-brass-600 peer-focus-visible:ring-2 peer-focus-visible:ring-brass-600 peer-focus-visible:ring-offset-2 dark:bg-stone-600 dark:peer-checked:bg-brass-400 dark:peer-focus-visible:ring-offset-stone-950"
+      />
+      <span
+        aria-hidden
+        className="pointer-events-none absolute top-0.5 left-0.5 size-4 rounded-full bg-white shadow-sm transition-transform peer-checked:translate-x-4"
+      />
+      <label htmlFor={id} className="absolute inset-0 cursor-pointer">
+        <span className="sr-only">Uključeno</span>
+      </label>
+    </span>
+  );
+}
+
+function SaveBar({ saving, state, children }: { saving: boolean; state: SaveState; children?: React.ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <button type="submit" disabled={saving}
+        className="rounded-md bg-brass-600 px-4 py-2 text-sm font-medium text-white hover:bg-brass-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-600 focus-visible:ring-offset-2 disabled:opacity-60 dark:bg-brass-400 dark:text-stone-900 dark:hover:bg-brass-300 dark:focus-visible:ring-offset-stone-950">
+        {saving ? "Spremanje…" : "Spremi"}
+      </button>
+      {children}
+      {state.ok && <span className="text-sm text-emerald-700 dark:text-emerald-400">{state.ok}</span>}
+      {state.error && <span className="text-sm text-red-700 dark:text-red-400">{state.error}</span>}
+    </div>
+  );
+}
+
+function AiTab({ settings }: { settings: ClientSettings }) {
+  const [state, action, saving] = useActionState<SaveState, FormData>(saveSettings, {});
+  const hint = state.apiKeyHint ?? settings.apiKeyHint;
+  const hasKey = state.apiKeyHint !== undefined ? state.apiKeyHint !== "" : settings.hasApiKey;
+
+  const models: [string, string][] = [
+    ["Prepoznavanje", settings.model],
+    ["Artikli", settings.visionModel],
+    ["Objave", settings.imageModel],
+    ["Asistent", settings.assistantModel],
+  ];
+
+  return (
+    <form action={action} className="flex flex-col gap-4">
+      <input type="hidden" name="section" value="ai" />
+
+      <section className={card}>
+        <h3 className={legend}>Servis</h3>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Adresa servisa" htmlFor="baseUrl" hint="Vercel AI Gateway ili bilo što s istim protokolom.">
+            <input id="baseUrl" name="baseUrl" defaultValue={settings.baseUrl} className={field} />
+          </Field>
+          <div>
+            <Field
+              label="API ključ"
+              htmlFor="apiKey"
+              hint={
+                hasKey
+                  ? `Spremljen (${hint}). Prazno = nepromijenjen.`
+                  : "Sprema se na server i nikad se ne šalje u preglednik."
+              }
+            >
+              <input id="apiKey" name="apiKey" type="password" autoComplete="off"
+                placeholder={hasKey ? "•••••••••••••" : "Zalijepite ključ"} className={field} />
+            </Field>
+            {hasKey && (
+              <label className="mt-2 flex items-center gap-2.5 text-sm text-stone-700 dark:text-stone-300">
+                <input type="checkbox" name="clearApiKey" className="size-4 accent-brass-600 dark:accent-brass-400" />
+                Obriši spremljeni ključ
+              </label>
+            )}
+          </div>
+        </div>
+      </section>
+
+      <section className={card}>
+        <h3 className={legend}>Modeli po alatima</h3>
+        <dl className="flex flex-col gap-2 text-sm">
+          {models.map(([label, model]) => (
+            <Row key={label} term={label} value={model || "nije odabran"} tone={model ? undefined : "bad"} />
+          ))}
+        </dl>
+        <p className="mt-3 text-xs text-stone-500 dark:text-stone-400">
+          Svaki alat ima svoj model jer traže različito: čitanje teksta, čitanje
+          slike, izradu slike i korištenje alata. Mijenjaju se u odjeljku alata.
+        </p>
+      </section>
+
+      <SaveBar saving={saving} state={state} />
+    </form>
   );
 }
 
@@ -118,9 +395,6 @@ function ExtractionTab({
   const [test, setTest] = useState<TestState | null>(null);
   const [testing, setTesting] = useState(false);
 
-  const hint = state.apiKeyHint ?? settings.apiKeyHint;
-  const hasKey = state.apiKeyHint !== undefined ? state.apiKeyHint !== "" : settings.hasApiKey;
-
   async function runTest() {
     setTesting(true);
     setTest(await testExtraction(note));
@@ -133,57 +407,22 @@ function ExtractionTab({
         <input type="hidden" name="section" value="prepoznavanje" />
 
         <section className={card}>
-          <h2 className={legend}>Servis</h2>
+          <h3 className={legend}>Model</h3>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Adresa servisa" htmlFor="baseUrl">
-              <input id="baseUrl" name="baseUrl" defaultValue={settings.baseUrl} className={field} />
-            </Field>
             <Field
               label="Model"
               htmlFor="model"
               hint="Oznaka modela iz kataloga servisa. Koristite tekstualni model — slikovni je skuplji i lošiji za JSON."
             >
-              <input
-                id="model"
-                name="model"
-                defaultValue={settings.model}
-                placeholder="npr. google/gemini-3.1-flash"
-                className={field}
-              />
+              <input id="model" name="model" defaultValue={settings.model}
+                placeholder="npr. google/gemini-3.1-flash" className={field} />
             </Field>
-          </div>
-
-          <div className="mt-3">
-            <Field
-              label="API ključ"
-              htmlFor="apiKey"
-              hint={
-                hasKey
-                  ? `Ključ je spremljen (${hint}). Ostavite prazno da ostane nepromijenjen.`
-                  : "Ključ se sprema na server i nikad se ne šalje u preglednik."
-              }
-            >
-              <input
-                id="apiKey"
-                name="apiKey"
-                type="password"
-                autoComplete="off"
-                placeholder={hasKey ? "•••••••••••••" : "Zalijepite ključ"}
-                className={field}
-              />
-            </Field>
-            {hasKey && (
-              <label className="mt-2 flex items-center gap-2.5 text-sm text-stone-700 dark:text-stone-300">
-                <input type="checkbox" name="clearApiKey" className="size-4 accent-brass-600 dark:accent-brass-400" />
-                Obriši spremljeni ključ
-              </label>
-            )}
           </div>
         </section>
 
         <section className={card}>
           <div className="mb-3 flex items-center justify-between gap-3">
-            <h2 className={`${legend} mb-0`}>Upute modelu</h2>
+            <h3 className={`${legend} mb-0`}>Upute modelu</h3>
             <button
               type="button"
               onClick={() => setPrompt(defaultPrompt)}
@@ -207,7 +446,7 @@ function ExtractionTab({
         </section>
 
         <section className={card}>
-          <h2 className={legend}>Izvođenje</h2>
+          <h3 className={legend}>Izvođenje</h3>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Field label="Temperatura" htmlFor="temperature" hint="0 = isti odgovor za isti opis.">
               <input id="temperature" name="temperature" type="number" min={0} max={2} step={0.1}
@@ -256,7 +495,7 @@ function ExtractionTab({
       </form>
 
       <section className={card}>
-        <h2 className={legend}>Proba</h2>
+        <h3 className={legend}>Proba</h3>
         <p className="mb-3 text-xs text-stone-500 dark:text-stone-400">
           Jedan stvarni poziv s primjerom opisa. Spremite postavke prije probe.
         </p>
@@ -288,12 +527,12 @@ function ExtractionTab({
 
 function ShopTab({ settings }: { settings: ClientSettings }) {
   const [state, action, saving] = useActionState<SaveState, FormData>(saveSettings, {});
-  const [test, setTest] = useState<ShopTestState | null>(null);
+  const [test, setTest] = useState<ShopTestState | WpTestState | null>(null);
   const [testing, setTesting] = useState(false);
 
-  async function runTest() {
+  async function runTest(which: "shop" | "wp") {
     setTesting(true);
-    setTest(await testShop());
+    setTest(which === "shop" ? await testShop() : await testWordPress());
     setTesting(false);
   }
 
@@ -303,7 +542,7 @@ function ShopTab({ settings }: { settings: ClientSettings }) {
         <input type="hidden" name="section" value="trgovina" />
 
         <section className={card}>
-          <h2 className={legend}>Trgovina</h2>
+          <h3 className={legend}>Trgovina</h3>
           <Field
             label="Adresa trgovine"
             htmlFor="wooUrl"
@@ -372,7 +611,52 @@ function ShopTab({ settings }: { settings: ClientSettings }) {
         </section>
 
         <section className={card}>
-          <h2 className={legend}>Prijenos</h2>
+          <h3 className={legend}>WordPress</h3>
+          <p className="mb-3 text-xs leading-relaxed text-stone-500 dark:text-stone-400">
+            Slike se šalju u medijsku biblioteku, a to WooCommerce ključ ne može —
+            on otvara samo narudžbe i artikle. Za slanje datoteke treba
+            korisnik i lozinka aplikacije, iz WordPressa: Korisnici → Profil →
+            Lozinke aplikacija. Adresa je ista kao gore.
+          </p>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field
+              label="Korisničko ime"
+              htmlFor="wpUser"
+              hint="Račun mora smjeti slati datoteke — barem uloga Autor."
+            >
+              <input id="wpUser" name="wpUser" defaultValue={settings.wpUser}
+                autoComplete="off" className={field} />
+            </Field>
+
+            <div>
+              <Field
+                label="Lozinka aplikacije"
+                htmlFor="wpAppPassword"
+                hint={
+                  settings.hasWpAppPassword
+                    ? "Spremljena. Prazno = nepromijenjena."
+                    : "Nije vaša lozinka za prijavu. Razmaci se smiju ostaviti."
+                }
+              >
+                <input id="wpAppPassword" name="wpAppPassword" type="password"
+                  autoComplete="off"
+                  placeholder={settings.hasWpAppPassword ? "•••••••••••••" : "xxxx xxxx xxxx xxxx"}
+                  className={field} />
+              </Field>
+              {settings.hasWpAppPassword && (
+                <label className="mt-2 flex items-center gap-2.5 text-sm text-stone-700 dark:text-stone-300">
+                  <input type="checkbox" name="clearWpAppPassword"
+                    className="size-4 accent-brass-600 dark:accent-brass-400" />
+                  Obriši lozinku
+                </label>
+              )}
+            </div>
+          </div>
+        </section>
+
+        <section className={card}>
+          <h3 className={legend}>Prijenos</h3>
           <Field
             label="Statusi koji se preuzimaju"
             htmlFor="wooStatuses"
@@ -414,9 +698,13 @@ function ShopTab({ settings }: { settings: ClientSettings }) {
             className="rounded-md bg-brass-600 px-4 py-2 text-sm font-medium text-white hover:bg-brass-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-600 focus-visible:ring-offset-2 disabled:opacity-60 dark:bg-brass-400 dark:text-stone-900 dark:hover:bg-brass-300 dark:focus-visible:ring-offset-stone-950">
             {saving ? "Spremanje…" : "Spremi postavke"}
           </button>
-          <button type="button" onClick={runTest} disabled={testing}
+          <button type="button" onClick={() => runTest("shop")} disabled={testing}
             className="rounded-md border border-stone-300 px-4 py-2 text-sm text-stone-700 hover:bg-stone-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-600 disabled:opacity-60 dark:border-stone-600 dark:text-stone-300 dark:hover:bg-stone-800">
-            {testing ? "Provjera…" : "Provjeri vezu"}
+            {testing ? "Provjera…" : "Provjeri trgovinu"}
+          </button>
+          <button type="button" onClick={() => runTest("wp")} disabled={testing}
+            className="rounded-md border border-stone-300 px-4 py-2 text-sm text-stone-700 hover:bg-stone-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-600 disabled:opacity-60 dark:border-stone-600 dark:text-stone-300 dark:hover:bg-stone-800">
+            Provjeri WordPress
           </button>
           {state.ok && <span className="text-sm text-emerald-700 dark:text-emerald-400">{state.ok}</span>}
           {state.error && <span className="text-sm text-red-700 dark:text-red-400">{state.error}</span>}
@@ -440,14 +728,6 @@ function ArticlesTab({
 }) {
   const [state, action, saving] = useActionState<SaveState, FormData>(saveSettings, {});
   const [prompt, setPrompt] = useState(settings.productPrompt);
-  const [test, setTest] = useState<WpTestState | null>(null);
-  const [testing, setTesting] = useState(false);
-
-  async function runTest() {
-    setTesting(true);
-    setTest(await testWordPress());
-    setTesting(false);
-  }
 
   return (
     <div className="flex flex-col gap-4">
@@ -455,52 +735,7 @@ function ArticlesTab({
         <input type="hidden" name="section" value="artikli" />
 
         <section className={card}>
-          <h2 className={legend}>WordPress</h2>
-          <p className="mb-3 text-xs leading-relaxed text-stone-500 dark:text-stone-400">
-            Slike se šalju u medijsku biblioteku, a to WooCommerce ključ ne može —
-            on otvara samo narudžbe i artikle. Za slanje datoteke treba
-            korisnik i lozinka aplikacije, iz WordPressa: Korisnici → Profil →
-            Lozinke aplikacija. Adresa je ista kao za trgovinu.
-          </p>
-
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field
-              label="Korisničko ime"
-              htmlFor="wpUser"
-              hint="Račun mora smjeti slati datoteke — barem uloga Autor."
-            >
-              <input id="wpUser" name="wpUser" defaultValue={settings.wpUser}
-                autoComplete="off" className={field} />
-            </Field>
-
-            <div>
-              <Field
-                label="Lozinka aplikacije"
-                htmlFor="wpAppPassword"
-                hint={
-                  settings.hasWpAppPassword
-                    ? "Spremljena. Prazno = nepromijenjena."
-                    : "Nije vaša lozinka za prijavu. Razmaci se smiju ostaviti."
-                }
-              >
-                <input id="wpAppPassword" name="wpAppPassword" type="password"
-                  autoComplete="off"
-                  placeholder={settings.hasWpAppPassword ? "•••••••••••••" : "xxxx xxxx xxxx xxxx"}
-                  className={field} />
-              </Field>
-              {settings.hasWpAppPassword && (
-                <label className="mt-2 flex items-center gap-2.5 text-sm text-stone-700 dark:text-stone-300">
-                  <input type="checkbox" name="clearWpAppPassword"
-                    className="size-4 accent-brass-600 dark:accent-brass-400" />
-                  Obriši lozinku
-                </label>
-              )}
-            </div>
-          </div>
-        </section>
-
-        <section className={card}>
-          <h2 className={legend}>Čitanje fotografije</h2>
+          <h3 className={legend}>Čitanje fotografije</h3>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field
               label="Slikovni model"
@@ -528,14 +763,14 @@ function ArticlesTab({
             </Field>
           </div>
           <p className="mt-3 text-xs text-stone-500 dark:text-stone-400">
-            Ključ servisa i adresa su zajednički s prepoznavanjem iz opisa i
-            mijenjaju se na toj kartici.
+            Ključ i adresa servisa su u odjeljku AI servis; WordPress prijava
+            za slike u odjeljku Web Shop.
           </p>
         </section>
 
         <section className={card}>
           <div className="mb-3 flex items-center justify-between gap-3">
-            <h2 className={`${legend} mb-0`}>Upute modelu</h2>
+            <h3 className={`${legend} mb-0`}>Upute modelu</h3>
             <button
               type="button"
               onClick={() => setPrompt(defaultPrompt)}
@@ -564,20 +799,10 @@ function ArticlesTab({
             className="rounded-md bg-brass-600 px-4 py-2 text-sm font-medium text-white hover:bg-brass-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-600 focus-visible:ring-offset-2 disabled:opacity-60 dark:bg-brass-400 dark:text-stone-900 dark:hover:bg-brass-300 dark:focus-visible:ring-offset-stone-950">
             {saving ? "Spremanje…" : "Spremi postavke"}
           </button>
-          <button type="button" onClick={runTest} disabled={testing}
-            className="rounded-md border border-stone-300 px-4 py-2 text-sm text-stone-700 hover:bg-stone-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-600 disabled:opacity-60 dark:border-stone-600 dark:text-stone-300 dark:hover:bg-stone-800">
-            {testing ? "Provjera…" : "Provjeri WordPress"}
-          </button>
           {state.ok && <span className="text-sm text-emerald-700 dark:text-emerald-400">{state.ok}</span>}
           {state.error && <span className="text-sm text-red-700 dark:text-red-400">{state.error}</span>}
         </div>
       </form>
-
-      {test && (
-        <p className={`text-sm ${test.error ? "text-red-700 dark:text-red-400" : "text-emerald-700 dark:text-emerald-400"}`}>
-          {test.error ?? test.ok}
-        </p>
-      )}
     </div>
   );
 }
@@ -598,7 +823,7 @@ function PostsTab({
       <input type="hidden" name="section" value="objave" />
 
       <section className={card}>
-        <h2 className={legend}>Izrada slike</h2>
+        <h3 className={legend}>Izrada slike</h3>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field
             label="Model za slike"
@@ -623,7 +848,7 @@ function PostsTab({
           </Field>
         </div>
         <p className="mt-3 text-xs leading-relaxed text-stone-500 dark:text-stone-400">
-          Opis objave piše slikovni model s kartice Artikli, i to uvijek iz
+          Opis objave piše slikovni model iz odjeljka Artikli, i to uvijek iz
           izvorne fotografije — nikad iz izrađene, jer bi tada opisivao ono što
           je model možda promijenio.
         </p>
@@ -631,7 +856,7 @@ function PostsTab({
 
       <section className={card}>
         <div className="mb-3 flex items-center justify-between gap-3">
-          <h2 className={`${legend} mb-0`}>Upute za sliku</h2>
+          <h3 className={`${legend} mb-0`}>Upute za sliku</h3>
           <button type="button" onClick={() => setImagePrompt(defaultImagePrompt)}
             className="text-xs text-brass-700 hover:underline dark:text-brass-300">
             Vrati zadano
@@ -649,7 +874,7 @@ function PostsTab({
 
       <section className={card}>
         <div className="mb-3 flex items-center justify-between gap-3">
-          <h2 className={`${legend} mb-0`}>Upute za opis</h2>
+          <h3 className={`${legend} mb-0`}>Upute za opis</h3>
           <button type="button" onClick={() => setCaptionPrompt(defaultCaptionPrompt)}
             className="text-xs text-brass-700 hover:underline dark:text-brass-300">
             Vrati zadano
@@ -680,7 +905,7 @@ function AssistantTab({ settings }: { settings: ClientSettings }) {
       <input type="hidden" name="section" value="asistent" />
 
       <section className={card}>
-        <h2 className={legend}>Model</h2>
+        <h3 className={legend}>Model</h3>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field
             label="Model asistenta"
@@ -736,7 +961,7 @@ function InstagramTab({
         <input type="hidden" name="section" value="instagram" />
 
         <section className={card}>
-          <h2 className={legend}>Aplikacija</h2>
+          <h3 className={legend}>Aplikacija</h3>
           <p className="mb-3 text-xs leading-relaxed text-stone-500 dark:text-stone-400">
             Iz Meta App Dashboarda, Instagram API → <em>API setup with Instagram
             login</em>. Ovim putem se čitaju poruke i komentari; statistika
@@ -796,7 +1021,7 @@ function InstagramTab({
       </form>
 
       <section className={card}>
-        <h2 className={legend}>Povezani računi</h2>
+        <h3 className={legend}>Povezani računi</h3>
 
         {accounts.length === 0 ? (
           <p className="text-sm text-stone-500 dark:text-stone-400">
@@ -888,7 +1113,7 @@ function ConnectionTab({
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <section className={card}>
-        <h2 className={legend}>PocketBase</h2>
+        <h3 className={legend}>PocketBase</h3>
         <dl className="flex flex-col gap-2 text-sm">
           <Row term="Adresa" value={pbUrl} />
           <Row term="Stanje" value={connection.ok ? "Dostupan" : connection.message}
@@ -902,7 +1127,7 @@ function ConnectionTab({
       </section>
 
       <section className={card}>
-        <h2 className={legend}>Prijavljeni račun</h2>
+        <h3 className={legend}>Prijavljeni račun</h3>
         <dl className="flex flex-col gap-2 text-sm">
           <Row term="Ime" value={account.name} />
           <Row term="Korisničko ime" value={account.username} />

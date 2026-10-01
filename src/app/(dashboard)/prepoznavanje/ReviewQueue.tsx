@@ -76,7 +76,7 @@ export function ReviewQueue({
 
         <div className="ml-auto flex items-center gap-3">
           {!configured && (
-            <Link href="/postavke" className="text-sm text-brass-700 hover:underline dark:text-brass-300">
+            <Link href="/postavke?odjeljak=prepoznavanje" className="text-sm text-brass-700 hover:underline dark:text-brass-300">
               Prvo postavite ključ i model
             </Link>
           )}

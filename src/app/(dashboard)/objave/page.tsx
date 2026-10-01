@@ -1,3 +1,4 @@
+import { featureOff } from "@/components/FeatureOff";
 import { ASPECTS } from "@/lib/post";
 import { readSettings } from "@/lib/settings";
 import { listSavedPosts, listShelf } from "./actions";
@@ -6,6 +7,9 @@ import { ObjaveTabs } from "./ObjaveTabs";
 export const dynamic = "force-dynamic";
 
 export default async function ObjavePage() {
+  const off = await featureOff("objave");
+  if (off) return off;
+
   const settings = await readSettings();
 
   const missing: string[] = [];

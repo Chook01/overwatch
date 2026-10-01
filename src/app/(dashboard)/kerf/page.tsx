@@ -1,3 +1,4 @@
+import { featureOff } from "@/components/FeatureOff";
 import { Cookie, Norican, Pacifico, Satisfy, Style_Script } from "next/font/google";
 import { KerfStudio } from "./KerfStudio";
 
@@ -33,7 +34,10 @@ const FONTS = [
   { id: "style-script", label: "Style Script", font: styleScript },
 ];
 
-export default function KerfPage() {
+export default async function KerfPage() {
+  const off = await featureOff("kerf");
+  if (off) return off;
+
   // The variable classes bring the @font-face rules onto the page without
   // changing what anything is set in.
   return (

@@ -1,9 +1,13 @@
+import { featureOff } from "@/components/FeatureOff";
 import Link from "next/link";
 import { readClientSettings } from "@/lib/settings";
 import { readLinks } from "@/lib/wooLinks";
 import { ImportScreen } from "./ImportScreen";
 
 export default async function TrgovinaPage() {
+  const off = await featureOff("trgovina");
+  if (off) return off;
+
   const settings = await readClientSettings();
   const links = Object.values(await readLinks());
   const configured =
@@ -25,7 +29,7 @@ export default async function TrgovinaPage() {
             Trgovina nije postavljena.
           </p>
           <Link
-            href="/postavke"
+            href="/postavke?odjeljak=trgovina"
             className="mt-2 inline-block text-sm text-brass-700 hover:underline dark:text-brass-300"
           >
             Postavite adresu, ključ i tajnu →

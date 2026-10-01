@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
+import { featureForHref } from "@/lib/features";
 import { GemaMark } from "./GemaMark";
 import { ThemeToggle } from "./ThemeToggle";
 import { LogoutButton } from "./LogoutButton";
@@ -150,8 +151,20 @@ function isActive(pathname: string, href: string) {
   return href === "/nalozi" ? pathname === "/nalozi" : pathname.startsWith(href);
 }
 
-export function Sidebar({ name }: { name: string }) {
+export function Sidebar({ name, disabled }: { name: string; disabled: string[] }) {
   const pathname = usePathname();
+
+  // Switched-off tools leave the menu, and a group left with nothing in it
+  // goes too, heading and all.
+  const groups = GROUPS
+    .map((g) => ({
+      ...g,
+      links: g.links.filter((l) => {
+        const feature = featureForHref(l.href);
+        return !feature || !disabled.includes(feature);
+      }),
+    }))
+    .filter((g) => g.links.length > 0);
   const [open, setOpen] = useState(false);
   const [shownFor, setShownFor] = useState(pathname);
 
@@ -213,7 +226,7 @@ export function Sidebar({ name }: { name: string }) {
         </div>
 
         <nav className="flex flex-col gap-4 p-3">
-          {GROUPS.map((group, index) => (
+          {groups.map((group, index) => (
             <div key={group.heading ?? `group-${index}`} className="flex flex-col gap-0.5">
               {group.heading && (
                 <h2 className="px-3 pb-1 text-[11px] font-medium tracking-wide text-stone-400 uppercase dark:text-stone-500">

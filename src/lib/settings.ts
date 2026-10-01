@@ -1,6 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
+import { isFeatureId } from "./features.ts";
 
 /**
  * Application settings, stored in a file next to the app rather than in
@@ -207,6 +208,16 @@ const Settings = z.object({
    * to drop it.
    */
   assistantModel: z.string().trim().default(""),
+
+  /**
+   * Tools switched off in Postavke → Značajke. Stored as what is off rather
+   * than what is on, so a feature added in a later version arrives switched
+   * on instead of silently missing. Unknown ids are dropped on read.
+   */
+  disabledFeatures: z
+    .array(z.string())
+    .default([])
+    .transform((ids) => ids.filter(isFeatureId)),
 });
 
 export type Settings = z.infer<typeof Settings>;

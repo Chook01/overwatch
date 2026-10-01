@@ -55,7 +55,8 @@ async function context(): Promise<{ ctx: Context; name: string } | { error: stri
   const session = await auth();
   if (!session?.user) return { error: "Niste prijavljeni." };
   const settings = await readSettings();
-  if (!settings.apiKey) return { error: "Nije postavljen API ključ (Postavke → Prepoznavanje)." };
+  if (settings.disabledFeatures.includes("asistent")) return { error: "Asistent je isključen u Postavkama." };
+  if (!settings.apiKey) return { error: "Nije postavljen API ključ (Postavke → AI servis)." };
   if (!settings.assistantModel) return { error: "Nije odabran model asistenta (Postavke → Asistent)." };
   return {
     ctx: { settings, token: session.user.pbToken, userId: session.user.id },

@@ -1,3 +1,4 @@
+import { featureOff } from "@/components/FeatureOff";
 import Link from "next/link";
 import { auth } from "@/auth";
 import { listAllOrders, PbError } from "@/lib/pocketbase";
@@ -11,6 +12,9 @@ const card =
   "rounded-lg border border-stone-200 bg-white p-4 dark:border-stone-700 dark:bg-stone-900";
 
 export default async function StatistikaPage(props: PageProps<"/statistika">) {
+  const off = await featureOff("statistika");
+  if (off) return off;
+
   const params = await props.searchParams;
   const raw = Array.isArray(params.period) ? params.period[0] : params.period;
   const period: PeriodKey = isPeriod(raw) ? raw : "sve";

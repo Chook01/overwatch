@@ -5,9 +5,12 @@ import {
   DEFAULT_PROMPT, readClientSettings,
 } from "@/lib/settings";
 import { readAccounts, toView } from "@/lib/instagramAccounts";
+import { isSettingsSection } from "./sections";
 import { SettingsTabs } from "./SettingsTabs";
 
-export default async function PostavkePage() {
+export default async function PostavkePage(props: PageProps<"/postavke">) {
+  const { odjeljak } = await props.searchParams;
+  const requested = typeof odjeljak === "string" ? odjeljak : "";
   const session = await auth();
   const settings = await readClientSettings();
 
@@ -40,6 +43,7 @@ export default async function PostavkePage() {
         defaultImagePrompt={DEFAULT_IMAGE_PROMPT}
         defaultCaptionPrompt={DEFAULT_CAPTION_PROMPT}
         igAccounts={(await readAccounts()).map(toView)}
+        initialSection={isSettingsSection(requested) ? requested : "znacajke"}
         connection={connection}
         pbUrl={PB_URL}
         account={{

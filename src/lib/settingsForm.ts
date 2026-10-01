@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { FEATURE_IDS, isFeatureId } from "./features.ts";
 import type { Settings } from "./settings";
 
 /**
@@ -14,8 +15,14 @@ import type { Settings } from "./settings";
  */
 
 export const SECTIONS = {
-  prepoznavanje: z.object({
+  znacajke: z.object({
+    disabledFeatures: z.array(z.string().refine(isFeatureId, "Nepoznata značajka.")),
+  }),
+  /** The gateway every model call goes through, shared by every tool. */
+  ai: z.object({
     baseUrl: z.string().trim().url("Adresa servisa nije ispravan URL."),
+  }),
+  prepoznavanje: z.object({
     model: z.string().trim(),
     prompt: z.string().trim().min(1, "Upute ne smiju biti prazne."),
     temperature: z.coerce.number().min(0).max(2),
@@ -24,14 +31,15 @@ export const SECTIONS = {
     verifyAgainstSource: z.coerce.boolean(),
     autoAccept: z.enum(["none", "high", "high-medium"]),
   }),
+  /** The shop: WooCommerce keys and the WordPress login for media, one site. */
   trgovina: z.object({
     wooUrl: z.union([z.literal(""), z.string().trim().url("Adresa trgovine nije ispravan URL.")]),
     wooStatuses: z.string().trim(),
     wooPushTracking: z.coerce.boolean(),
     wooCompleteOnPaid: z.coerce.boolean(),
+    wpUser: z.string().trim(),
   }),
   artikli: z.object({
-    wpUser: z.string().trim(),
     visionModel: z.string().trim(),
     productPrompt: z.string().trim().min(1, "Upute ne smiju biti prazne."),
     productStatus: z.enum(["draft", "publish"]),
@@ -55,13 +63,14 @@ export type SectionName = keyof typeof SECTIONS;
 
 /** Which secret fields belong to which tab, and nowhere else. */
 const SECRETS: Record<SectionName, (keyof Settings)[]> = {
-  prepoznavanje: ["apiKey"],
-  trgovina: ["wooKey", "wooSecret"],
-  artikli: ["wpAppPassword"],
-  // Nothing of its own: posts run on the gateway key from the extraction tab.
+  znacajke: [],
+  ai: ["apiKey"],
+  // The tools below all run on the key from the AI section.
+  prepoznavanje: [],
+  trgovina: ["wooKey", "wooSecret", "wpAppPassword"],
+  artikli: [],
   objave: [],
   instagram: ["igAppSecret"],
-  // Runs on the gateway key, like the posts.
   asistent: [],
 };
 
@@ -96,8 +105,14 @@ export function applySection(
   const schema = SECTIONS[section];
 
   const input: Record<string, unknown> = {};
-  for (const key of Object.keys(schema.shape)) {
-    input[key] = CHECKBOXES.has(key) ? form.get(key) === "on" : (form.get(key) ?? "");
+  if (section === "znacajke") {
+    // One tickbox per feature, ticked = on. What is stored is the unticked
+    // ones, so a feature added later is on until someone turns it off.
+    input.disabledFeatures = FEATURE_IDS.filter((id) => form.get(`feature_${id}`) !== "on");
+  } else {
+    for (const key of Object.keys(schema.shape)) {
+      input[key] = CHECKBOXES.has(key) ? form.get(key) === "on" : (form.get(key) ?? "");
+    }
   }
 
   const parsed = schema.safeParse(input);

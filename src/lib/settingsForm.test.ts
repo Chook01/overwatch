@@ -39,6 +39,7 @@ const held: Settings = {
   igAppSecret: "ig_secret",
   igApiVersion: "v23.0",
   assistantModel: "anthropic/claude-sonnet-5",
+  disabledFeatures: [],
 };
 
 function form(section: string, fields: Record<string, string>): FormData {
@@ -54,6 +55,7 @@ const shopTab = () =>
     wooUrl: "https://graver-elite.com",
     wooStatuses: "processing,on-hold",
     wooPushTracking: "on",
+    wpUser: "filip",
   });
 
 function apply(f: FormData): Settings {
@@ -135,10 +137,10 @@ test("a tab cannot write a secret belonging to another tab", () => {
   // Forms are posted by a browser and a browser can be told to post anything.
   const f = shopTab();
   f.set("apiKey", "stolen");
-  f.set("wpAppPassword", "stolen");
+  f.set("igAppSecret", "stolen");
   const next = apply(f);
   assert.equal(next.apiKey, "vck_live_secret");
-  assert.equal(next.wpAppPassword, "abcd efgh ijkl mnop");
+  assert.equal(next.igAppSecret, "ig_secret");
 });
 
 test("a tab cannot write a plain field belonging to another tab", () => {
@@ -195,4 +197,35 @@ test("an unknown section is refused outright", () => {
   assert.equal(applySection(held, "__proto__", new FormData()).ok, false);
   assert.equal(isSection("artikli"), true);
   assert.equal(isSection("toString"), false);
+});
+
+test("the AI section owns the key and the address, and no tool's model", () => {
+  const next = apply(form("ai", { baseUrl: "https://example.com/v1", apiKey: "vck_new", model: "x/y" }));
+  assert.equal(next.baseUrl, "https://example.com/v1");
+  assert.equal(next.apiKey, "vck_new");
+  assert.equal(next.model, held.model);
+});
+
+test("the extraction section can no longer write the key", () => {
+  const next = apply(form("prepoznavanje", {
+    model: "m", prompt: "p", temperature: "0", batchSize: "20", requestDelayMs: "250",
+    autoAccept: "none", apiKey: "stolen", baseUrl: "https://evil.example",
+  }));
+  assert.equal(next.apiKey, "vck_live_secret");
+  assert.equal(next.baseUrl, held.baseUrl);
+});
+
+test("the shop section owns the WordPress password with the Woo keys", () => {
+  const f = shopTab();
+  f.set("wpAppPassword", "new pass word");
+  assert.equal(apply(f).wpAppPassword, "new pass word");
+});
+
+test("features: unticked means off, and nothing else is touched", () => {
+  const next = apply(form("znacajke", { feature_poruke: "on", feature_objave: "on", apiKey: "stolen" }));
+  assert.ok(next.disabledFeatures.includes("kerf"));
+  assert.ok(next.disabledFeatures.includes("asistent"));
+  assert.ok(!next.disabledFeatures.includes("poruke"));
+  assert.ok(!next.disabledFeatures.includes("objave"));
+  assert.equal(next.apiKey, "vck_live_secret");
 });

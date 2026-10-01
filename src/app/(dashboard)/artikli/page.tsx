@@ -1,3 +1,4 @@
+import { featureOff } from "@/components/FeatureOff";
 import { readPublished } from "@/lib/productLog";
 import { readSettings } from "@/lib/settings";
 import { listProductCategories, listProductTags, WooError, type WooTerm } from "@/lib/woocommerce";
@@ -6,6 +7,9 @@ import { ProductStudio } from "./ProductStudio";
 export const dynamic = "force-dynamic";
 
 export default async function ArtikliPage() {
+  const off = await featureOff("artikli");
+  if (off) return off;
+
   const settings = await readSettings();
 
   // Named individually rather than as one "not configured": this screen needs

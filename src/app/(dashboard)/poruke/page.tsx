@@ -1,10 +1,14 @@
+import { featureOff } from "@/components/FeatureOff";
 import { Suspense } from "react";
 import { listThreads } from "./actions";
 import { Inbox } from "./Inbox";
 
 export const dynamic = "force-dynamic";
 
-export default function PorukePage() {
+export default async function PorukePage() {
+  const off = await featureOff("poruke");
+  if (off) return off;
+
   return (
     <div className="flex flex-col gap-4">
       <div>

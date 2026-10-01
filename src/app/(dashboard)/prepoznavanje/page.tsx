@@ -1,3 +1,4 @@
+import { featureOff } from "@/components/FeatureOff";
 import { auth } from "@/auth";
 import { fileUrl, listAllOrders, PbError } from "@/lib/pocketbase";
 import { readClientSettings } from "@/lib/settings";
@@ -5,6 +6,9 @@ import { counts, listProposals } from "@/lib/proposals";
 import { ReviewQueue } from "./ReviewQueue";
 
 export default async function PrepoznavanjePage() {
+  const off = await featureOff("prepoznavanje");
+  if (off) return off;
+
   const session = await auth();
   const [settings, tally, pending] = await Promise.all([
     readClientSettings(),
