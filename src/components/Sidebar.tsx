@@ -83,6 +83,13 @@ const ICON = {
       <circle cx="12" cy="12" r="3.1" />
     </>
   ),
+  // A chat bubble with a cursor in it: you type to it, and it acts.
+  asistent: (
+    <>
+      <path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4h0A1.5 1.5 0 0 1 4 14.5z" />
+      <path d="M8.5 8.5 11 10.5 8.5 12.5M12.5 12.5h3" />
+    </>
+  ),
   kerf: (
     <>
       <path d="M8 20c-2.5-1-3.5-3-3.5-5C4.5 10 9 4.5 14 4c2.5-.25 4.5 1 5.5 2.5" />
@@ -124,6 +131,7 @@ const GROUPS: { heading?: string; links: { href: string; label: string; icon: Re
   {
     heading: "Alati",
     links: [
+      { href: "/asistent", label: "Asistent", icon: ICON.asistent },
       { href: "/kerf", label: "Kerf", icon: ICON.kerf },
       { href: "/prepoznavanje", label: "Prepoznavanje", icon: ICON.prepoznavanje },
     ],

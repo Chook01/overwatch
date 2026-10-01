@@ -191,3 +191,29 @@ destroying it.
   one.
 - Imported orders leave `extracted_at` empty on purpose. Nothing about them was
   guessed, so they must not look like something a model read.
+
+## Asistent
+
+`/asistent` is a chat with a tool-calling model (`assistantModel` in
+settings, via the same gateway and key) over the shop and the order register.
+
+- **Reads run, writes are proposed.** Every write tool is `propose_*`; its only
+  effect is a card. `lib/assistantPlan.ts` validates the arguments (strict
+  zod, unknown fields refused) and lays the change out against the record *as
+  fetched now*, not as the model describes it. Izvrši sends only the change
+  id; the change itself is read back from `data/assistant/<userId>.json`, so
+  the browser never says what gets written.
+- This is the injection defence. The model reads order notes and product text
+  written by other people; the worst such text can do is produce a card
+  nobody clicks. The rule lives in the system prompt in `lib/assistant.ts`,
+  which is deliberately **not** a setting.
+- **Drift check.** Each item keeps `before` (values at proposal time). Apply
+  skips any record that no longer matches — a board sold or an order edited
+  on the phone in the meantime is newer than the proposal. Undo is the same
+  write in reverse, expecting the `payload` values.
+- No deletes, menus, pages, messages or refunds. `refunded` is not an offered
+  shop status: it moves no money, it would only make the shop claim it had.
+- Executed changes are appended to `data/assistant/log.json` (who, when, rows).
+  Clearing a conversation does not clear the log.
+- PocketBase writes use the signed-in user's token, so the register's own
+  rules still apply; the shop uses the stored keys, as Artikli does.

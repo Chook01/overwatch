@@ -28,7 +28,7 @@ Podorugla bb
 065/293-296`;
 
 type Tab =
-  | "prepoznavanje" | "trgovina" | "artikli" | "objave" | "instagram" | "veza";
+  | "prepoznavanje" | "trgovina" | "artikli" | "objave" | "asistent" | "instagram" | "veza";
 
 export function SettingsTabs({
   settings, connection, pbUrl, account, defaultPrompt, defaultProductPrompt,
@@ -60,6 +60,7 @@ export function SettingsTabs({
           ["trgovina", "Web Shop"],
           ["artikli", "Artikli"],
           ["objave", "Objave"],
+          ["asistent", "Asistent"],
           ["instagram", "Instagram"],
           ["veza", "Veza i račun"],
         ] as const).map(([id, label]) => (
@@ -94,6 +95,7 @@ export function SettingsTabs({
           defaultCaptionPrompt={defaultCaptionPrompt}
         />
       )}
+      {tab === "asistent" && <AssistantTab settings={settings} />}
       {tab === "instagram" && (
         <InstagramTab settings={settings} initialAccounts={igAccounts} />
       )}
@@ -656,6 +658,44 @@ function PostsTab({
         <textarea name="captionPrompt" rows={12} value={captionPrompt}
           onChange={(e) => setCaptionPrompt(e.target.value)} spellCheck={false}
           className={`${field} resize-y leading-relaxed`} />
+      </section>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="submit" disabled={saving}
+          className="rounded-md bg-brass-600 px-4 py-2 text-sm font-medium text-white hover:bg-brass-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-600 focus-visible:ring-offset-2 disabled:opacity-60 dark:bg-brass-400 dark:text-stone-900 dark:hover:bg-brass-300 dark:focus-visible:ring-offset-stone-950">
+          {saving ? "Spremanje…" : "Spremi postavke"}
+        </button>
+        {state.ok && <span className="text-sm text-emerald-700 dark:text-emerald-400">{state.ok}</span>}
+        {state.error && <span className="text-sm text-red-700 dark:text-red-400">{state.error}</span>}
+      </div>
+    </form>
+  );
+}
+
+function AssistantTab({ settings }: { settings: ClientSettings }) {
+  const [state, action, saving] = useActionState<SaveState, FormData>(saveSettings, {});
+
+  return (
+    <form action={action} className="flex flex-col gap-4">
+      <input type="hidden" name="section" value="asistent" />
+
+      <section className={card}>
+        <h2 className={legend}>Model</h2>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field
+            label="Model asistenta"
+            htmlFor="assistantModel"
+            hint="Mora podržavati alate (tool calling). Ide preko istog servisa i ključa kao prepoznavanje."
+          >
+            <input id="assistantModel" name="assistantModel" defaultValue={settings.assistantModel}
+              placeholder="npr. anthropic/claude-sonnet-5" className={field} />
+          </Field>
+        </div>
+        <p className="mt-3 text-xs leading-relaxed text-stone-500 dark:text-stone-400">
+          Upute asistentu nisu ovdje namjerno: u njima je pravilo da asistent
+          promjene samo predlaže. Bez obzira na model, ništa se ne upisuje u
+          trgovinu ni u naloge dok na prijedlogu ne kliknete Izvrši.
+        </p>
       </section>
 
       <div className="flex flex-wrap items-center gap-3">

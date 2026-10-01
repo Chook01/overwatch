@@ -91,9 +91,13 @@ function normalise(raw: Record<string, unknown>): Order {
     updated: String(raw.updated ?? ""),
 
     // An empty PocketBase number field comes back as 0, which is a real price
-    // an order could have. Only the absence of extracted_at distinguishes
-    // "never read" from "read, and it was free".
-    price: raw.extracted_at ? toNumber(raw.price) : null,
+    // an order could have. Only extracted_at distinguishes "never read" from
+    // "read, and it was free" — so a bare 0 means unset. Anything above zero
+    // is a price somebody set, by hand, from the shop or through the
+    // assistant, and hiding it because no model read it lost typed prices.
+    price: raw.extracted_at
+      ? toNumber(raw.price)
+      : (toNumber(raw.price) ?? 0) > 0 ? toNumber(raw.price) : null,
     customerName: String(raw.customer_name ?? ""),
     customerPhone: String(raw.customer_phone ?? ""),
     customerAddress: String(raw.customer_address ?? ""),

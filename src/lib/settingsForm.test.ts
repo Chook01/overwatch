@@ -38,6 +38,7 @@ const held: Settings = {
   igAppId: "2386821805185117",
   igAppSecret: "ig_secret",
   igApiVersion: "v23.0",
+  assistantModel: "anthropic/claude-sonnet-5",
 };
 
 function form(section: string, fields: Record<string, string>): FormData {

@@ -46,6 +46,9 @@ export const SECTIONS = {
     captionPrompt: z.string().trim().min(1, "Upute ne smiju biti prazne."),
     postAspect: z.enum(["1:1", "4:5", "9:16"]),
   }),
+  asistent: z.object({
+    assistantModel: z.string().trim(),
+  }),
 } as const;
 
 export type SectionName = keyof typeof SECTIONS;
@@ -58,6 +61,8 @@ const SECRETS: Record<SectionName, (keyof Settings)[]> = {
   // Nothing of its own: posts run on the gateway key from the extraction tab.
   objave: [],
   instagram: ["igAppSecret"],
+  // Runs on the gateway key, like the posts.
+  asistent: [],
 };
 
 /** Tickboxes, which a browser omits from the form entirely when they are off. */

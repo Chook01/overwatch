@@ -40,6 +40,7 @@ export async function saveSettings(
 
   revalidatePath("/postavke");
   revalidatePath("/artikli");
+  revalidatePath("/asistent");
   return {
     ok: result.cleared.length > 0 ? "Spremljeno. Ključ je obrisan." : "Spremljeno.",
     apiKeyHint: hintFor(result.settings.apiKey),

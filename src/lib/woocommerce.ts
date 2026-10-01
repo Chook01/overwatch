@@ -335,3 +335,196 @@ export async function createProduct(
     status: String(created.status ?? product.status),
   };
 }
+
+/* ------------------------------------------------- the assistant's view */
+
+/** A product with the fields the assistant reads and may change. */
+export interface WooProduct {
+  id: number;
+  name: string;
+  status: string;
+  permalink: string;
+  price: string;
+  regular_price: string;
+  sale_price: string;
+  stock_status: string;
+  manage_stock: boolean;
+  stock_quantity: number | null;
+  short_description: string;
+  description: string;
+  categories: { id: number; name: string }[];
+  tags: { id: number; name: string }[];
+  total_sales: number;
+  date_modified: string;
+}
+
+const PRODUCT_FIELDS =
+  "id,name,status,permalink,price,regular_price,sale_price,stock_status,manage_stock,stock_quantity,short_description,description,categories,tags,total_sales,date_modified";
+
+function toProduct(raw: Record<string, unknown>): WooProduct {
+  const terms = (v: unknown) =>
+    (Array.isArray(v) ? v : []).map((t) => ({
+      id: Number((t as { id: unknown }).id),
+      name: String((t as { name?: unknown }).name ?? ""),
+    }));
+  return {
+    id: Number(raw.id),
+    name: String(raw.name ?? ""),
+    status: String(raw.status ?? ""),
+    permalink: String(raw.permalink ?? ""),
+    price: String(raw.price ?? ""),
+    regular_price: String(raw.regular_price ?? ""),
+    sale_price: String(raw.sale_price ?? ""),
+    stock_status: String(raw.stock_status ?? ""),
+    // Woo answers `manage_stock: "parent"` on variations; this shop has none,
+    // and anything other than a real true means "not counted".
+    manage_stock: raw.manage_stock === true,
+    stock_quantity: raw.stock_quantity == null ? null : Number(raw.stock_quantity),
+    short_description: String(raw.short_description ?? ""),
+    description: String(raw.description ?? ""),
+    categories: terms(raw.categories),
+    tags: terms(raw.tags),
+    total_sales: Number(raw.total_sales) || 0,
+    date_modified: String(raw.date_modified ?? ""),
+  };
+}
+
+export interface ProductSearch {
+  search?: string;
+  category?: number;
+  tag?: number;
+  status?: "any" | "publish" | "draft" | "private" | "pending";
+  stock_status?: "instock" | "outofstock" | "onbackorder";
+  on_sale?: boolean;
+  min_price?: number;
+  max_price?: number;
+  orderby?: "date" | "title" | "price" | "popularity" | "modified";
+  order?: "asc" | "desc";
+  page?: number;
+  per_page?: number;
+}
+
+/** One page of products, and how many match in total. */
+export async function searchProducts(
+  settings: Settings,
+  q: ProductSearch,
+): Promise<{ products: WooProduct[]; total: number; totalPages: number }> {
+  const params = new URLSearchParams({
+    per_page: String(Math.min(100, Math.max(1, q.per_page ?? 50))),
+    page: String(Math.max(1, q.page ?? 1)),
+    status: q.status ?? "any",
+    _fields: PRODUCT_FIELDS,
+  });
+  if (q.search) params.set("search", q.search);
+  if (q.category) params.set("category", String(q.category));
+  if (q.tag) params.set("tag", String(q.tag));
+  if (q.stock_status) params.set("stock_status", q.stock_status);
+  if (q.on_sale !== undefined) params.set("on_sale", String(q.on_sale));
+  if (q.min_price !== undefined) params.set("min_price", String(q.min_price));
+  if (q.max_price !== undefined) params.set("max_price", String(q.max_price));
+  if (q.orderby) params.set("orderby", q.orderby);
+  if (q.order) params.set("order", q.order);
+
+  // The totals are in the headers, so this one goes round `woo()`.
+  const { base, auth } = credentials(settings);
+  let res: Response;
+  try {
+    res = await fetch(`${base}/wp-json/wc/v3/products?${params}`, {
+      headers: { Authorization: auth },
+      cache: "no-store",
+    });
+  } catch (error) {
+    throw new WooError(
+      `Trgovina nije dostupna: ${error instanceof Error ? error.message : "greška mreže"}`,
+    );
+  }
+  const body = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new WooError(String(body?.message ?? `Trgovina je vratila ${res.status}`), res.status);
+  }
+  return {
+    products: (Array.isArray(body) ? body : []).map(toProduct),
+    total: Number(res.headers.get("x-wp-total") ?? 0),
+    totalPages: Number(res.headers.get("x-wp-totalpages") ?? 1),
+  };
+}
+
+/** Exactly these products, in any status. Missing ids are simply absent. */
+export async function productsByIds(settings: Settings, ids: number[]): Promise<WooProduct[]> {
+  const out: WooProduct[] = [];
+  for (let i = 0; i < ids.length; i += 100) {
+    const chunk = ids.slice(i, i + 100);
+    const page = await woo<Record<string, unknown>[]>(
+      settings,
+      `/products?include=${chunk.join(",")}&per_page=100&status=any&_fields=${PRODUCT_FIELDS}`,
+    );
+    out.push(...page.map(toProduct));
+  }
+  return out;
+}
+
+export interface BatchResult {
+  id: number;
+  error?: string;
+}
+
+/** Up to a hundred updates in one request; Woo reports each one separately. */
+export async function updateProductsBatch(
+  settings: Settings,
+  updates: ({ id: number } & Record<string, unknown>)[],
+): Promise<BatchResult[]> {
+  const out: BatchResult[] = [];
+  for (let i = 0; i < updates.length; i += 100) {
+    const body = await woo<{ update?: Record<string, unknown>[] }>(settings, "/products/batch", {
+      method: "POST",
+      body: JSON.stringify({ update: updates.slice(i, i + 100) }),
+    });
+    for (const row of body.update ?? []) {
+      const error = (row.error as { message?: string } | undefined)?.message;
+      out.push({ id: Number(row.id), ...(error ? { error } : {}) });
+    }
+  }
+  return out;
+}
+
+/** Categories with their parent, which the flat term list leaves out. */
+export async function categoryTree(
+  settings: Settings,
+): Promise<{ id: number; name: string; parent: number; count: number }[]> {
+  const out: { id: number; name: string; parent: number; count: number }[] = [];
+  for (let page = 1; page <= 20; page++) {
+    const batch = await woo<Record<string, unknown>[]>(
+      settings,
+      `/products/categories?per_page=100&page=${page}&_fields=id,name,parent,count`,
+    );
+    out.push(...batch.map((c) => ({
+      id: Number(c.id),
+      name: String(c.name ?? ""),
+      parent: Number(c.parent) || 0,
+      count: Number(c.count) || 0,
+    })));
+    if (batch.length < 100) break;
+  }
+  return out;
+}
+
+export async function getWooOrder(settings: Settings, id: number): Promise<WooOrder> {
+  return woo<WooOrder>(settings, `/orders/${id}`);
+}
+
+/** Shop orders in any status, newest first. */
+export async function searchWooOrders(
+  settings: Settings,
+  q: { status?: string; search?: string; after?: string; page?: number; per_page?: number },
+): Promise<WooOrder[]> {
+  const params = new URLSearchParams({
+    per_page: String(Math.min(100, Math.max(1, q.per_page ?? 30))),
+    page: String(Math.max(1, q.page ?? 1)),
+    orderby: "date",
+    order: "desc",
+    status: q.status || "any",
+  });
+  if (q.search) params.set("search", q.search);
+  if (q.after) params.set("after", q.after);
+  return woo<WooOrder[]>(settings, `/orders?${params}`);
+}

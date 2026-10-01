@@ -198,6 +198,15 @@ const Settings = z.object({
    * version string, real or invented, answers with the same token error.
    */
   igApiVersion: z.string().trim().default("v26.0"),
+
+  /**
+   * The model behind /asistent. It has to call tools reliably, which is a
+   * different strength from reading a note or a photograph, so it is chosen
+   * on its own. The instructions are not a setting: the rule that a change
+   * is only ever proposed lives there, and an edited prompt must not be able
+   * to drop it.
+   */
+  assistantModel: z.string().trim().default(""),
 });
 
 export type Settings = z.infer<typeof Settings>;
