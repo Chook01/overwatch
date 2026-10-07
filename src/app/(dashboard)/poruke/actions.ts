@@ -50,6 +50,8 @@ export interface MessageView {
   attachments: IgAttachment[];
   /** A kind Meta will not hand over: a voice note, a sticker, a reaction. */
   unsupported: boolean;
+  /** Shown before Instagram has confirmed it; only ever set in the browser. */
+  pending?: boolean;
 }
 
 export type ThreadsState = {
@@ -314,15 +316,15 @@ export async function readThread(
   }
 }
 
-export type ReplyState = { messages?: MessageView[]; error?: string };
+export type ReplyState = { messageId?: string; sentAt?: string; error?: string };
 
 /**
- * Send a reply into a thread, then read the thread back.
+ * Send a reply into a thread.
  *
- * Read back rather than appended locally: Instagram is the record, and the
- * message as it stored it — its id, its time — is what the next poll will
- * compare against. A reply that went out but whose read-back failed still
- * reports success; the poll fills it in within the minute.
+ * Returns as soon as Instagram accepts it. Reading the thread back for the
+ * stored copy took another 2–3 seconds on every send, and the reply box sat
+ * waiting for it; the screen now shows the message at once and reads the
+ * thread back in the background.
  */
 export async function sendReply(input: {
   conversationId: string;
@@ -345,16 +347,10 @@ export async function sendReply(input: {
   if (!account) return { error: "Račun nije povezan." };
 
   try {
-    await sendTextMessage(account.token, account.userId, input.recipientId, text, settings);
+    const sent = await sendTextMessage(account.token, account.userId, input.recipientId, text, settings);
+    return { messageId: sent.messageId, sentAt: new Date().toISOString() };
   } catch (error) {
     return { error: error instanceof IgError ? error.message : "Poruka nije poslana." };
-  }
-
-  try {
-    const messages = await conversationMessages(input.conversationId, account.token, settings);
-    return { messages: toMessageViews(messages, account.userId) };
-  } catch {
-    return {};
   }
 }
 

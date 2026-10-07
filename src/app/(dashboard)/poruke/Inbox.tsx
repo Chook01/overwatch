@@ -161,11 +161,31 @@ export function Inbox({ initial, quickReplies }: { initial: ThreadsState; quickR
     setCache((prev) => ({ ...prev, [thread.key]: messages }));
   }
 
+  /**
+   * Send a reply, showing it in the thread at once.
+   *
+   * The message goes into the conversation as "šalje se…" the moment it is
+   * sent, and the box empties. If Instagram refuses, it comes back out of the
+   * thread and into the box with the reason, so nothing typed is lost. The
+   * thread is read back afterwards in the background, for the stored copy.
+   */
   async function reply(thread: ThreadView) {
     const text = (replies[thread.key] ?? "").trim();
-    if (!text) return;
+    if (!text || sending) return;
+    const localId = `local-${Date.now()}`;
+    const at = new Date().toISOString();
+
     setSending(true);
     setReplyError(null);
+    setReplies((prev) => ({ ...prev, [thread.key]: "" }));
+    setCache((prev) => ({
+      ...prev,
+      [thread.key]: [
+        ...(prev[thread.key] ?? []),
+        { id: localId, createdTime: at, text, fromUs: true, attachments: [], unsupported: false, pending: true },
+      ],
+    }));
+
     const result = await sendReply({
       conversationId: thread.conversationId,
       account: thread.account,
@@ -173,23 +193,32 @@ export function Inbox({ initial, quickReplies }: { initial: ThreadsState; quickR
       text,
     });
     setSending(false);
+
     if (result.error) {
-      // The text stays in the box: a refused message must not cost the typing.
+      setCache((prev) => ({ ...prev, [thread.key]: (prev[thread.key] ?? []).filter((m) => m.id !== localId) }));
+      // Only back into an empty box: something typed since is newer.
+      setReplies((prev) => ({ ...prev, [thread.key]: prev[thread.key]?.trim() ? prev[thread.key] : text }));
       setReplyError({ key: thread.key, message: result.error });
       return;
     }
-    setReplies((prev) => ({ ...prev, [thread.key]: "" }));
-    const fresh = result.messages;
-    if (fresh) setCache((prev) => ({ ...prev, [thread.key]: fresh }));
-    // The list's preview and order follow the reply straight away, not a
-    // minute later when the poll notices.
-    const at = new Date().toISOString();
+
+    setCache((prev) => ({
+      ...prev,
+      [thread.key]: (prev[thread.key] ?? []).map((m) =>
+        m.id === localId ? { ...m, id: result.messageId || localId, pending: false } : m),
+    }));
     setState((prev) => ({
       ...prev,
       threads: (prev.threads ?? [])
-        .map((t) => (t.key === thread.key ? { ...t, preview: text, previewFromUs: true, updatedTime: at } : t))
+        .map((t) => (t.key === thread.key ? { ...t, preview: text, previewFromUs: true, updatedTime: result.sentAt ?? at } : t))
         .sort((a, b) => b.updatedTime.localeCompare(a.updatedTime)),
     }));
+
+    // The stored copy, without anyone waiting for it.
+    readThread(thread.conversationId, thread.account).then((fresh) => {
+      const messages = fresh.messages;
+      if (messages) setCache((prev) => ({ ...prev, [thread.key]: messages }));
+    });
   }
 
   async function refresh() {
@@ -479,9 +508,13 @@ export function Inbox({ initial, quickReplies }: { initial: ThreadsState; quickR
                           ? "self-end bg-brass-600 text-white dark:bg-brass-400 dark:text-stone-900"
                           : "self-start bg-stone-100 text-stone-800 dark:bg-stone-800 dark:text-stone-200"
                       }`}
-                      title={formatDateTime(message.createdTime)}
+                      title={message.pending ? "Šalje se…" : formatDateTime(message.createdTime)}
+                      aria-busy={message.pending || undefined}
                     >
-                      {message.text.trim() && <span>{message.text}</span>}
+                      {message.text.trim() && <span className={message.pending ? "opacity-70" : undefined}>{message.text}</span>}
+                      {message.pending && (
+                        <span className="mt-0.5 block text-right text-[11px] opacity-70">šalje se…</span>
+                      )}
                       {message.attachments.length > 0 && (
                         <span
                           className={`flex flex-wrap gap-1.5 ${
