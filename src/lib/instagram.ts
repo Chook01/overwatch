@@ -489,9 +489,13 @@ export async function sendTextMessage(
   if (err || !res.ok) {
     // 2534022 is Meta's "outside of allowed window". Its own wording is
     // English and technical; the person reading it needs to know what to do.
+    //
+    // Meta's original is kept on the end. The same code also comes back when
+    // the window is open but the app was never told about the customer's
+    // message (no webhook subscription), and the translation alone hid that.
     if (err?.error_subcode === 2534022 || /allowed window/i.test(err?.message ?? "")) {
       throw new IgError(
-        "Prošlo je više od 24 sata od kupčeve zadnje poruke. Instagram tada ne dopušta odgovor iz aplikacija — odgovorite iz Instagrama.",
+        `Instagram odbija odgovor: kaže da je izvan dopuštenog prozora od 24 sata. Ako je kupac pisao nedavno, aplikacija vjerojatno nije pretplaćena na poruke (webhook). (Instagram: ${err?.message ?? "outside of allowed window"} [${err?.code ?? "?"}/${err?.error_subcode ?? "?"}])`,
         res.status,
         err?.code,
       );
