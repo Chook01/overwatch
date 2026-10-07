@@ -217,6 +217,13 @@ settings, via the same gateway and key) over the shop and the order register.
   Clearing a conversation does not clear the log.
 - PocketBase writes use the signed-in user's token, so the register's own
   rules still apply; the shop uses the stored keys, as Artikli does.
+- **Instagram** tools (list/read conversations, saved answers, propose a
+  reply) are offered only when an account is connected and Poruke is on.
+  A reply card is planned against the thread as it is (window open, customer
+  has written, within 1000 bytes) and re-checked at the click: if the customer
+  wrote again meanwhile, it is skipped rather than sent. Sent messages cannot
+  be undone. An order proposed from a thread carries a link, written to
+  `instagramLinks.json` only after the order exists.
 
 ## Replies from Poruke
 

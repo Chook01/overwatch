@@ -9,6 +9,7 @@ import {
   appendLog, emptyConversation, readConversation, readLog, writeConversation,
   type ChatItem, type Conversation, type LogEntry,
 } from "@/lib/assistantStore";
+import { readAccounts } from "@/lib/instagramAccounts";
 import { readSettings } from "@/lib/settings";
 
 /** A change as the page sees it: the rows, not the payloads behind them. */
@@ -58,8 +59,11 @@ async function context(): Promise<{ ctx: Context; name: string } | { error: stri
   if (settings.disabledFeatures.includes("asistent")) return { error: "Asistent je isključen u Postavkama." };
   if (!settings.apiKey) return { error: "Nije postavljen API ključ (Postavke → AI servis)." };
   if (!settings.assistantModel) return { error: "Nije odabran model asistenta (Postavke → Asistent)." };
+  // Instagram only when Poruke is on: switching the inbox off should take the
+  // assistant's access to it with it.
+  const igAccounts = settings.disabledFeatures.includes("poruke") ? [] : await readAccounts();
   return {
-    ctx: { settings, token: session.user.pbToken, userId: session.user.id },
+    ctx: { settings, token: session.user.pbToken, userId: session.user.id, igAccounts },
     name: session.user.name || session.user.username,
   };
 }
@@ -155,6 +159,7 @@ export async function undoChangeAction(id: string): Promise<ChatState> {
   const change = conv.changes[id];
   if (!change || change.status !== "applied") return { error: "Ova se promjena ne može poništiti." };
   if (change.kind === "newOrder") return { error: "Novi nalog se briše u Nalozima." };
+  if (change.kind === "igReply") return { error: "Poslana poruka se ne može povući." };
 
   const at = new Date().toISOString();
   try {

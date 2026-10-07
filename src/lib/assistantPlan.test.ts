@@ -10,8 +10,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   drifted, NewOrder, orderSnapshot, PlanError, planNewOrder, planOrder, planProduct,
-  planShopOrder, prepareHistory, productSnapshot, ProposeProducts,
-  type ChatMessage,
+  planReply, planShopOrder, prepareHistory, productSnapshot, ProposeProducts,
+  replyStillValid, type ChatMessage, type ThreadMessage,
 } from "./assistantPlan.ts";
 import type { Order } from "./types.ts";
 import type { WooProduct } from "./woocommerce.ts";
@@ -153,4 +153,59 @@ test("history: old tool output is cut, the latest turn is whole, user notes merg
   assert.equal(out[out.length - 1].content.length, 5_000);
   assert.equal(out.filter((m) => m.role === "user").length, 2);
   assert.match(out[4].content, /\[GEMA\] executed\n\ndrugo/);
+});
+
+/* ------------------------------------------------------ Instagram replies */
+
+const NOW = Date.parse("2026-10-07T12:00:00Z");
+const msg = (id: string, iso: string, fromUs: boolean): ThreadMessage => ({
+  id, createdTime: iso.replace("Z", "+0000"), fromUs,
+  fromId: fromUs ? "me" : "cust1", fromUsername: fromUs ? "graver.elite" : "amela",
+});
+const reply = { summary: "s", account: "graver.elite", conversation_id: "c1", text: "Pozdrav, šaljemo sutra." };
+
+test("a reply is addressed to the customer and remembers the newest message", () => {
+  const thread = [msg("m1", "2026-10-07T09:00:00Z", false), msg("m2", "2026-10-07T10:00:00Z", true)];
+  const item = planReply(reply, thread, 1000, NOW);
+  assert.equal(item.payload.recipientId, "cust1");
+  assert.equal(item.before.lastMessageId, "m2");
+  assert.match(item.targetLabel, /@amela/);
+});
+
+test("a reply outside the 24-hour window is refused before the card", () => {
+  const thread = [msg("m1", "2026-10-05T09:00:00Z", false)];
+  assert.throws(() => planReply(reply, thread, 1000, NOW), /24 sata/);
+});
+
+test("a reply into a thread the customer never wrote in is refused", () => {
+  assert.throws(() => planReply(reply, [msg("m1", "2026-10-07T09:00:00Z", true)], 1000, NOW), PlanError);
+});
+
+test("a reply over Instagram's byte limit is refused", () => {
+  assert.throws(() => planReply({ ...reply, text: "ž".repeat(600) }, [msg("m1", "2026-10-07T09:00:00Z", false)], 1000, NOW), /preduga/);
+});
+
+test("at the click: a new customer message stops the send, our own does not", () => {
+  const thread = [msg("m1", "2026-10-07T09:00:00Z", false)];
+  const item = planReply(reply, thread, 1000, NOW);
+  assert.deepEqual(replyStillValid(item, thread, NOW), { ok: true });
+  assert.equal(replyStillValid(item, [...thread, msg("m2", "2026-10-07T11:00:00Z", true)], NOW).ok, true);
+  const r = replyStillValid(item, [...thread, msg("m3", "2026-10-07T11:30:00Z", false)], NOW);
+  assert.equal(r.ok, false);
+});
+
+test("at the click: a window that closed while the card waited stops the send", () => {
+  const thread = [msg("m1", "2026-10-06T12:30:00Z", false)];
+  const item = planReply(reply, thread, 1000, NOW);
+  assert.equal(replyStillValid(item, thread, NOW + 3600_000).ok, false);
+});
+
+test("an order from a thread keeps the link off the order's own fields", () => {
+  const parsed = NewOrder.parse({
+    summary: "s", client: "Amela", description: "Daska", location: "daske_za_rezanje",
+    instagram: { account: "daske_za_rezanje", conversation_id: "c1" },
+  });
+  const item = planNewOrder(parsed);
+  assert.equal("instagram" in item.payload, false);
+  assert.equal(item.payload.location, "daske_za_rezanje");
 });

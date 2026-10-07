@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Order } from "./types";
 import type { WooProduct } from "./woocommerce";
+import { replyWindow, utf8Bytes } from "./replies.ts";
 
 /**
  * What the assistant may change, and how a change is shown before it happens.
@@ -43,7 +44,7 @@ export interface PlanItem {
   state?: "done" | "skipped" | "failed";
 }
 
-export type ChangeKind = "products" | "orders" | "newOrder" | "shopOrders";
+export type ChangeKind = "products" | "orders" | "newOrder" | "shopOrders" | "igReply";
 export type ChangeStatus = "pending" | "applied" | "rejected" | "failed" | "undone";
 
 export interface Outcome {
@@ -65,6 +66,8 @@ export interface PendingChange {
   resolvedAt?: string;
   outcome?: Outcome;
   undoOutcome?: Outcome;
+  /** A new order made from an Instagram thread, linked so Poruke shows it. */
+  link?: { account: string; conversationId: string };
 }
 
 /* ------------------------------------------------------------ helpers */
@@ -352,6 +355,11 @@ export const NewOrder = z
     customer_name: orderFields.customer_name.optional(),
     customer_phone: orderFields.customer_phone.optional(),
     customer_address: orderFields.customer_address.optional(),
+    /** The Instagram thread the order came from, if any. */
+    instagram: z
+      .object({ account: z.string().trim().min(1), conversation_id: z.string().trim().min(1) })
+      .strict()
+      .optional(),
   })
   .strict();
 
@@ -416,8 +424,11 @@ export function planOrder(current: Order, change: OrderChange): PlanItem | null 
 }
 
 export function planNewOrder(order: NewOrder): PlanItem {
-  const fields: Omit<NewOrder, "summary"> & { summary?: string } = { ...order };
+  // The summary describes the card and the thread is a link kept beside the
+  // order; neither is an order field.
+  const fields: Partial<NewOrder> = { ...order };
   delete fields.summary;
+  delete fields.instagram;
   const payload: Record<string, unknown> = {};
   const rows: DiffRow[] = [];
   for (const [field, value] of Object.entries(fields)) {
@@ -518,4 +529,80 @@ export function prepareHistory(messages: ChatMessage[], keepWhole = 1, toolBudge
     }
   });
   return out;
+}
+
+/* ------------------------------------------------------ Instagram replies */
+
+export const ProposeReply = z
+  .object({
+    summary: z.string().trim().min(1).max(300),
+    account: z.string().trim().min(1),
+    conversation_id: z.string().trim().min(1),
+    text: z.string().trim().min(1).max(4_000),
+  })
+  .strict();
+
+export type ProposeReply = z.infer<typeof ProposeReply>;
+
+export interface ThreadMessage {
+  id: string;
+  createdTime: string;
+  fromUs: boolean;
+  fromId: string;
+  fromUsername: string;
+}
+
+/**
+ * A reply laid out for confirmation, against the thread as it is now.
+ *
+ * Refused outright when Instagram would refuse it: past the 24-hour window,
+ * over the byte limit, or into a thread the customer never wrote in. `before`
+ * holds the newest message, so a customer who writes again between the card
+ * and the click is noticed — the reply was written to an older question.
+ */
+export function planReply(
+  input: ProposeReply,
+  messages: ThreadMessage[],
+  maxBytes: number,
+  now = Date.now(),
+): PlanItem {
+  if (utf8Bytes(input.text) > maxBytes) {
+    throw new PlanError(`Poruka je preduga za Instagram (${utf8Bytes(input.text)} od najviše ${maxBytes} bajtova). Skratite je.`);
+  }
+  const theirs = messages.filter((m) => !m.fromUs);
+  if (theirs.length === 0) throw new PlanError("Kupac nije pisao u ovaj razgovor; nema na što odgovoriti.");
+
+  const win = replyWindow(messages, now);
+  if (win.state === "closed") {
+    throw new PlanError("Prošlo je više od 24 sata od kupčeve zadnje poruke; Instagram ne dopušta odgovor iz GEMA-e. Korisnik mora odgovoriti iz Instagrama.");
+  }
+
+  const them = theirs[theirs.length - 1];
+  const newest = messages[messages.length - 1];
+  return {
+    targetId: input.conversation_id,
+    targetLabel: `@${them.fromUsername || "kupac"} · s računa ${input.account}`,
+    rows: [{ field: "text", label: "Poruka", before: "", after: input.text }],
+    payload: { account: input.account, conversationId: input.conversation_id, recipientId: them.fromId, text: input.text },
+    before: { lastMessageId: newest?.id ?? "" },
+  };
+}
+
+/**
+ * Whether a reply can still go at the moment of the click. Messages are the
+ * thread re-read just now, oldest first.
+ */
+export function replyStillValid(
+  item: PlanItem,
+  messages: ThreadMessage[],
+  now = Date.now(),
+): { ok: true } | { ok: false; reason: string } {
+  const newest = messages[messages.length - 1];
+  if (newest && newest.id !== item.before.lastMessageId && !newest.fromUs) {
+    return { ok: false, reason: "kupac je u međuvremenu napisao novu poruku — pročitajte je prije slanja" };
+  }
+  if (replyWindow(messages, now).state === "closed") {
+    return { ok: false, reason: "prošlo je 24 sata od kupčeve zadnje poruke" };
+  }
+  return { ok: true };
 }

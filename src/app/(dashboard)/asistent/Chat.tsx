@@ -12,6 +12,7 @@ const EXAMPLES = [
   "Koliko dasaka za rezanje je trenutno na zalihi?",
   "Koji artikli nemaju cijenu?",
   "Pokaži naloge koji još nisu poslani",
+  "Koji razgovori na Instagramu još nemaju nalog?",
   "Daske koje su prodane u trgovini, a još piše da su na zalihi",
 ];
 
@@ -20,6 +21,7 @@ const KIND_LABEL: Record<ChangeView["kind"], string> = {
   orders: "Nalozi",
   newOrder: "Novi nalog",
   shopOrders: "Narudžbe u trgovini",
+  igReply: "Odgovor na Instagramu",
 };
 
 export function Chat({
@@ -357,7 +359,14 @@ function ChangeCard({
                     )}
                   </th>
                 </tr>
-                {item.rows.map((row) => (
+                {item.rows.map((row) => row.before === "" ? (
+                  // Something new rather than a change — a message, a new
+                  // order's field — has no before to strike through.
+                  <tr key={row.field} className="align-top">
+                    <td className="w-32 py-0.5 pl-4 text-xs text-stone-400 dark:text-stone-500">{row.label}</td>
+                    <td colSpan={2} className="py-0.5 pr-4 whitespace-pre-wrap text-stone-900 dark:text-stone-100">{row.after}</td>
+                  </tr>
+                ) : (
                   <tr key={row.field} className="align-top">
                     <td className="w-32 py-0.5 pl-4 text-xs text-stone-400 dark:text-stone-500">{row.label}</td>
                     <td className="py-0.5 pr-2 text-stone-400 tabular-nums line-through decoration-stone-300 dark:text-stone-500 dark:decoration-stone-600">
@@ -427,7 +436,7 @@ function ChangeCard({
                 {u.failed.length > 0 && ` · neuspjelo: ${u.failed.map((s) => s.label).join(", ")}`}
               </p>
             )}
-            {change.status === "applied" && change.kind !== "newOrder" && (o?.done ?? 0) > 0 && (
+            {change.status === "applied" && change.kind !== "newOrder" && change.kind !== "igReply" && (o?.done ?? 0) > 0 && (
               <div className="flex items-center gap-2 pt-1">
                 {confirmUndo ? (
                   <>
