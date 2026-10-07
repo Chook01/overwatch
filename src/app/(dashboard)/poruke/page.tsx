@@ -2,6 +2,7 @@ import { featureOff } from "@/components/FeatureOff";
 import { Suspense } from "react";
 import { listThreads } from "./actions";
 import { Inbox } from "./Inbox";
+import { readSettings } from "@/lib/settings";
 
 export const dynamic = "force-dynamic";
 
@@ -34,7 +35,8 @@ async function InboxLoader() {
   // 2.1s against the real account and twelve together cost 2.9s, because the
   // cost is per-request latency that overlaps. The whole inbox arrives for
   // roughly the price of a single thread, and switching then costs nothing.
-  return <Inbox initial={await listThreads()} />;
+  const [initial, settings] = await Promise.all([listThreads(), readSettings()]);
+  return <Inbox initial={initial} quickReplies={settings.quickReplies} />;
 }
 
 function InboxSkeleton() {

@@ -3,6 +3,7 @@
 import { Fragment, useActionState, useState } from "react";
 import { FEATURES, type FeatureId } from "@/lib/features";
 import type { Section } from "./sections";
+import { QuickRepliesTab } from "./QuickRepliesTab";
 import type { ClientSettings } from "@/lib/settings";
 import { daysLeft } from "@/lib/instagram";
 import type { IgAccountView } from "@/lib/instagramAccounts";
@@ -39,6 +40,7 @@ const NAV: { heading: string; items: { id: Section; label: string }[] }[] = [
   {
     heading: "Alati",
     items: [
+      { id: "poruke", label: "Poruke" },
       { id: "prepoznavanje", label: "Prepoznavanje" }, { id: "artikli", label: "Artikli" },
       { id: "objave", label: "Objave" }, { id: "asistent", label: "Asistent" },
     ],
@@ -51,6 +53,7 @@ const INTRO: Record<Section, string> = {
   ai: "Servis i ključ preko kojih idu svi pozivi modelima. Svaki alat bira svoj model u svom odjeljku.",
   trgovina: "WooCommerce ključevi i WordPress prijava za slike — ista stranica, dva ulaza.",
   instagram: "Instagram računi za poruke i objave.",
+  poruke: "Spremljeni odgovori koji se u Porukama ubacuju u okvir za odgovor jednim klikom.",
   prepoznavanje: "Čitanje cijene, kupca i stavki iz slobodnog opisa naloga.",
   artikli: "Prijedlog artikla iz fotografije gotovog rada.",
   objave: "Slika i opis za Instagram iz fotografije rada.",
@@ -72,6 +75,9 @@ function readiness(id: Section, s: ClientSettings, igAccounts: number): Readines
       return igAccounts > 0
         ? { tone: "ok", text: igAccounts === 1 ? "1 račun" : `${igAccounts} računa` }
         : { tone: "missing", text: "nema računa" };
+    case "poruke":
+      if (off("poruke")) return { tone: "off", text: "isključeno" };
+      return null;
     case "prepoznavanje":
       if (off("prepoznavanje")) return { tone: "off", text: "isključeno" };
       return s.model ? null : { tone: "missing", text: "nema modela" };
@@ -127,7 +133,7 @@ export function SettingsTabs({
 
   const title = NAV.flatMap((g) => g.items).find((i) => i.id === section)?.label ?? "";
   const featureOff =
-    (section === "prepoznavanje" || section === "artikli" || section === "objave" || section === "asistent") &&
+    (section === "poruke" || section === "prepoznavanje" || section === "artikli" || section === "objave" || section === "asistent") &&
     settings.disabledFeatures.includes(section);
 
   return (
@@ -203,6 +209,7 @@ export function SettingsTabs({
         {section === "ai" && <AiTab settings={settings} />}
         {section === "trgovina" && <ShopTab settings={settings} />}
         {section === "instagram" && <InstagramTab settings={settings} initialAccounts={igAccounts} />}
+        {section === "poruke" && <QuickRepliesTab initial={settings.quickReplies} />}
         {section === "prepoznavanje" && <ExtractionTab settings={settings} defaultPrompt={defaultPrompt} />}
         {section === "artikli" && <ArticlesTab settings={settings} defaultPrompt={defaultProductPrompt} />}
         {section === "objave" && (

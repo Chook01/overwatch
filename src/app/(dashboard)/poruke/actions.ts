@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { auth } from "@/auth";
 import { extractNote } from "@/lib/extract";
 import {
-  conversationMessages, IgError, listConversations, threadText,
+  conversationMessages, IgError, listConversations, MAX_MESSAGE_BYTES,
+  sendTextMessage, threadText,
   type IgAttachment,
 } from "@/lib/instagram";
 import { readAccounts, type IgAccount } from "@/lib/instagramAccounts";
@@ -29,6 +30,8 @@ export interface ThreadView {
   /** Which connected account the thread belongs to. */
   account: string;
   who: string;
+  /** The other person's Instagram-scoped id: where a reply is addressed. */
+  recipientId: string;
   updatedTime: string;
   /** The last line of the thread, for the list. */
   preview: string;
@@ -123,6 +126,7 @@ async function collectThreads(
         account: account.username,
         who: conversation.others.map((p) => p.username).filter(Boolean).join(", ")
           || "Nepoznat korisnik",
+        recipientId: conversation.others[0]?.id ?? "",
         updatedTime: conversation.updatedTime,
         preview: last ? last.text.trim() || "Slika ili privitak" : "",
         previewFromUs: last ? last.fromId === account.userId : false,
@@ -307,6 +311,50 @@ export async function readThread(
     return { messages: toMessageViews(messages, account.userId) };
   } catch (error) {
     return { error: error instanceof IgError ? error.message : "Razgovor nije dohvaćen." };
+  }
+}
+
+export type ReplyState = { messages?: MessageView[]; error?: string };
+
+/**
+ * Send a reply into a thread, then read the thread back.
+ *
+ * Read back rather than appended locally: Instagram is the record, and the
+ * message as it stored it — its id, its time — is what the next poll will
+ * compare against. A reply that went out but whose read-back failed still
+ * reports success; the poll fills it in within the minute.
+ */
+export async function sendReply(input: {
+  conversationId: string;
+  account: string;
+  recipientId: string;
+  text: string;
+}): Promise<ReplyState> {
+  const session = await auth();
+  if (!session?.user) return { error: "Niste prijavljeni." };
+
+  const text = input.text.trim();
+  if (!text) return { error: "Poruka je prazna." };
+  if (new TextEncoder().encode(text).length > MAX_MESSAGE_BYTES) {
+    return { error: `Poruka je preduga za Instagram (najviše ${MAX_MESSAGE_BYTES} bajtova).` };
+  }
+  if (!input.recipientId) return { error: "Ne zna se kome poslati — osvježite popis razgovora." };
+
+  const settings = await readSettings();
+  const account = (await readAccounts()).find((a) => a.username === input.account);
+  if (!account) return { error: "Račun nije povezan." };
+
+  try {
+    await sendTextMessage(account.token, account.userId, input.recipientId, text, settings);
+  } catch (error) {
+    return { error: error instanceof IgError ? error.message : "Poruka nije poslana." };
+  }
+
+  try {
+    const messages = await conversationMessages(input.conversationId, account.token, settings);
+    return { messages: toMessageViews(messages, account.userId) };
+  } catch {
+    return {};
   }
 }
 

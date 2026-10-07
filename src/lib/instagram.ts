@@ -441,6 +441,69 @@ export function threadText(
   );
 }
 
+/* --------------------------------------------------------------- replies */
+
+/**
+ * Instagram's ceiling on one message, in bytes rather than characters: č, ž
+ * and an emoji each count for more than one.
+ */
+export const MAX_MESSAGE_BYTES = 1000;
+
+export interface SentMessage {
+  messageId: string;
+}
+
+/**
+ * Send a text reply into a thread.
+ *
+ * Meta refuses a reply more than 24 hours after the customer last wrote,
+ * unless the app holds the Human Agent permission, which this one does not.
+ * The screen works the window out before offering to send; this is where the
+ * refusal lands if it was wrong, and it says so in words.
+ */
+export async function sendTextMessage(
+  token: string,
+  selfId: string,
+  recipientId: string,
+  text: string,
+  settings: Pick<Settings, "igApiVersion">,
+): Promise<SentMessage> {
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}/${versionOf(settings)}/${selfId}/messages`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ recipient: { id: recipientId }, message: { text } }),
+      cache: "no-store",
+    });
+  } catch (error) {
+    throw new IgError(
+      `Instagram nije dostupan: ${error instanceof Error ? error.message : "greška mreže"}`,
+    );
+  }
+
+  const body = (await res.json().catch(() => null)) as
+    | { message_id?: string; error?: { message?: string; code?: number; error_subcode?: number } }
+    | null;
+  const err = body?.error;
+  if (err || !res.ok) {
+    // 2534022 is Meta's "outside of allowed window". Its own wording is
+    // English and technical; the person reading it needs to know what to do.
+    if (err?.error_subcode === 2534022 || /allowed window/i.test(err?.message ?? "")) {
+      throw new IgError(
+        "Prošlo je više od 24 sata od kupčeve zadnje poruke. Instagram tada ne dopušta odgovor iz aplikacija — odgovorite iz Instagrama.",
+        res.status,
+        err?.code,
+      );
+    }
+    if (err?.error_subcode === 2534014) {
+      throw new IgError("Instagram ne pronalazi primatelja — možda je obrisao račun ili vas blokirao.", res.status, err.code);
+    }
+    throw new IgError(err?.message ?? `Instagram ${res.status}`, res.status, err?.code);
+  }
+  return { messageId: String(body?.message_id ?? "") };
+}
+
 /* ------------------------------------------------------------ publishing */
 
 /**

@@ -5,18 +5,20 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatDateTime, timeAgo } from "@/lib/date";
 import { transcript, type IgAttachment } from "@/lib/instagram";
+import type { QuickReply } from "@/lib/replies";
 import {
-  listThreads, loadMessages, pollThreads, proposeOrder, readThread, saveOrder,
+  listThreads, loadMessages, pollThreads, proposeOrder, readThread, saveOrder, sendReply,
   type MessageView, type OrderDraft, type ThreadsState, type ThreadView,
 } from "./actions";
 import { OrderDraftPane } from "./OrderDraftPane";
+import { ReplyBox } from "./ReplyBox";
 
 const secondary =
   "rounded-md border border-stone-300 px-3 py-1.5 text-sm text-stone-700 hover:bg-stone-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-600 disabled:opacity-50 dark:border-stone-600 dark:text-stone-300 dark:hover:bg-stone-800";
 const primary =
   "rounded-md bg-brass-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-brass-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-600 focus-visible:ring-offset-2 disabled:opacity-50 dark:bg-brass-400 dark:text-stone-900 dark:hover:bg-brass-300 dark:focus-visible:ring-offset-stone-950";
 
-export function Inbox({ initial }: { initial: ThreadsState }) {
+export function Inbox({ initial, quickReplies }: { initial: ThreadsState; quickReplies: QuickReply[] }) {
   const [state, setState] = useState(initial);
   const [checks, setChecks] = useState(0);
   const [openId, setOpenId] = useState<string | null>(
@@ -46,6 +48,10 @@ export function Inbox({ initial }: { initial: ThreadsState }) {
   /** Empty means every account; otherwise only that one's threads. */
   const [accountFilter, setAccountFilter] = useState("");
   const [polledAt, setPolledAt] = useState<string | null>(null);
+  /** What is typed in each thread's reply box, kept while switching threads. */
+  const [replies, setReplies] = useState<Record<string, string>>({});
+  const [sending, setSending] = useState(false);
+  const [replyError, setReplyError] = useState<{ key: string; message: string } | null>(null);
 
   /**
    * Open a conversation at its newest message, the way every chat does.
@@ -84,7 +90,7 @@ export function Inbox({ initial }: { initial: ThreadsState }) {
   // render only.
   useEffect(() => {
     known.current = Object.fromEntries(allThreads.map((t) => [t.key, t.updatedTime]));
-    busyRef.current = loading || working;
+    busyRef.current = loading || working || sending;
   });
 
   /**
@@ -153,6 +159,37 @@ export function Inbox({ initial }: { initial: ThreadsState }) {
     }
     const messages = result.messages;
     setCache((prev) => ({ ...prev, [thread.key]: messages }));
+  }
+
+  async function reply(thread: ThreadView) {
+    const text = (replies[thread.key] ?? "").trim();
+    if (!text) return;
+    setSending(true);
+    setReplyError(null);
+    const result = await sendReply({
+      conversationId: thread.conversationId,
+      account: thread.account,
+      recipientId: thread.recipientId,
+      text,
+    });
+    setSending(false);
+    if (result.error) {
+      // The text stays in the box: a refused message must not cost the typing.
+      setReplyError({ key: thread.key, message: result.error });
+      return;
+    }
+    setReplies((prev) => ({ ...prev, [thread.key]: "" }));
+    const fresh = result.messages;
+    if (fresh) setCache((prev) => ({ ...prev, [thread.key]: fresh }));
+    // The list's preview and order follow the reply straight away, not a
+    // minute later when the poll notices.
+    const at = new Date().toISOString();
+    setState((prev) => ({
+      ...prev,
+      threads: (prev.threads ?? [])
+        .map((t) => (t.key === thread.key ? { ...t, preview: text, previewFromUs: true, updatedTime: at } : t))
+        .sort((a, b) => b.updatedTime.localeCompare(a.updatedTime)),
+    }));
   }
 
   async function refresh() {
@@ -471,6 +508,18 @@ export function Inbox({ initial }: { initial: ThreadsState }) {
                   </p>
                 )}
               </div>
+
+              {cache[open.key] && (
+                <ReplyBox
+                  messages={cache[open.key]}
+                  quickReplies={quickReplies}
+                  value={replies[open.key] ?? ""}
+                  onChange={(value) => setReplies((prev) => ({ ...prev, [open.key]: value }))}
+                  onSend={() => reply(open)}
+                  sending={sending}
+                  error={replyError?.key === open.key ? replyError.message : null}
+                />
+              )}
             </>
           )}
         </section>

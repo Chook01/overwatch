@@ -4,7 +4,7 @@
  */
 export const SECTION_IDS = [
   "znacajke", "veza", "ai", "trgovina", "instagram",
-  "prepoznavanje", "artikli", "objave", "asistent",
+  "poruke", "prepoznavanje", "artikli", "objave", "asistent",
 ] as const;
 
 export type Section = (typeof SECTION_IDS)[number];

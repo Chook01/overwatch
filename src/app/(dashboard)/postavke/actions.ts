@@ -4,6 +4,10 @@ import { revalidatePath } from "next/cache";
 import { auth } from "@/auth";
 import { readSettings, writeSettings, hintFor } from "@/lib/settings";
 import { applySection } from "@/lib/settingsForm";
+import { MAX_MESSAGE_BYTES } from "@/lib/instagram";
+import {
+  moveQuickReply, removeQuickReply, upsertQuickReply, type QuickReply,
+} from "@/lib/replies";
 import { pingWoo, WooError } from "@/lib/woocommerce";
 import { pingWordPress, WpError } from "@/lib/wordpress";
 import {
@@ -298,4 +302,42 @@ export async function testInstagram(): Promise<IgState> {
     }
   }
   return { accounts: accounts.map(toView), ok: lines.join(" · ") };
+}
+
+/* ------------------------------------------------------ saved answers */
+
+export type QuickRepliesState = { list?: QuickReply[]; error?: string; ok?: string };
+
+/**
+ * Saved answers are a list, not a form field, so they get their own actions
+ * rather than going through applySection: each change is one add, edit,
+ * removal or move, applied to the list as it is in the file right now.
+ */
+async function changeQuickReplies(
+  change: (list: QuickReply[]) => { ok: true; list: QuickReply[] } | { ok: false; error: string },
+  ok: string,
+): Promise<QuickRepliesState> {
+  if (!(await auth())?.user) return { error: "Niste prijavljeni." };
+  const current = await readSettings();
+  const result = change(current.quickReplies);
+  if (!result.ok) return { error: result.error, list: current.quickReplies };
+  await writeSettings({ ...current, quickReplies: result.list });
+  revalidatePath("/poruke");
+  return { list: result.list, ok };
+}
+
+export async function saveQuickReply(input: { id?: string; title: string; text: string }) {
+  const id = input.id || crypto.randomUUID().slice(0, 8);
+  return changeQuickReplies(
+    (list) => upsertQuickReply(list, { ...input, id }, MAX_MESSAGE_BYTES),
+    input.id ? "Odgovor je spremljen." : "Odgovor je dodan.",
+  );
+}
+
+export async function deleteQuickReply(id: string) {
+  return changeQuickReplies((list) => ({ ok: true, list: removeQuickReply(list, id) }), "Odgovor je uklonjen.");
+}
+
+export async function reorderQuickReply(id: string, by: -1 | 1) {
+  return changeQuickReplies((list) => ({ ok: true, list: moveQuickReply(list, id, by) }), "");
 }

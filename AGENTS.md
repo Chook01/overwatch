@@ -217,3 +217,16 @@ settings, via the same gateway and key) over the shop and the order register.
   Clearing a conversation does not clear the log.
 - PocketBase writes use the signed-in user's token, so the register's own
   rules still apply; the shop uses the stored keys, as Artikli does.
+
+## Replies from Poruke
+
+- Sent with `POST graph.instagram.com/<ver>/<ourId>/messages`, addressed to the
+  thread's other participant (`ThreadView.recipientId`).
+- **24-hour window**, counted from the customer's last message — our replies do
+  not reopen it. `lib/replies.ts` works it out from the messages on screen and
+  the reply box closes with an explanation outside it. The app has no Human
+  Agent permission, so there is no 7-day extension; Meta's refusal (subcode
+  2534022) is translated if the screen's reading was wrong.
+- Limit is **1000 bytes**, not characters; č/ž count double.
+- Saved answers live in settings (`quickReplies`), edited one change at a time
+  in Postavke → Poruke. Choosing one inserts it into the box; it never sends.

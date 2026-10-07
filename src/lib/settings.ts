@@ -2,6 +2,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { isFeatureId } from "./features.ts";
+import { QuickReply } from "./replies.ts";
 
 /**
  * Application settings, stored in a file next to the app rather than in
@@ -218,6 +219,9 @@ const Settings = z.object({
     .array(z.string())
     .default([])
     .transform((ids) => ids.filter(isFeatureId)),
+
+  /** Saved answers offered in the Poruke reply box, in the order listed. */
+  quickReplies: z.array(QuickReply).default([]),
 });
 
 export type Settings = z.infer<typeof Settings>;
