@@ -99,7 +99,7 @@ export function ShelfTab({
             <li>
               Ili u administraciji otvorite <strong>raw_images → API Rules</strong> i
               postavite <strong>Create</strong> i <strong>Delete</strong> na{" "}
-              <code>@request.auth.id != &quot;&quot;</code>. Nakon toga ovaj gumb radi,
+              <span className="tracking-wide">@request.auth.id != &quot;&quot;</span>. Nakon toga ovaj gumb radi,
               a zbirka ostaje zatvorena za neprijavljene.
             </li>
           </ul>

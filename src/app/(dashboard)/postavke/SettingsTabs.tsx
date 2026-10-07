@@ -6,9 +6,11 @@ import type { Section } from "./sections";
 import { QuickRepliesTab } from "./QuickRepliesTab";
 import type { ClientSettings } from "@/lib/settings";
 import { daysLeft } from "@/lib/instagram";
+import { formatDateTime } from "@/lib/date";
 import type { IgAccountView } from "@/lib/instagramAccounts";
+import type { WebhookStatus } from "@/lib/inboxEvents";
 import {
-  connectInstagram, disconnectInstagram, refreshInstagram, saveSettings,
+  connectInstagram, disconnectInstagram, generateWebhookToken, refreshInstagram, saveSettings,
   testExtraction, testInstagram, testShop, testWordPress,
   type IgState, type SaveState, type ShopTestState, type TestState,
   type WpTestState,
@@ -107,7 +109,7 @@ const DOT: Record<NonNullable<Readiness>["tone"], string> = {
 
 export function SettingsTabs({
   settings, connection, pbUrl, account, defaultPrompt, defaultProductPrompt,
-  defaultImagePrompt, defaultCaptionPrompt, igAccounts, initialSection,
+  defaultImagePrompt, defaultCaptionPrompt, igAccounts, initialSection, webhook,
 }: {
   settings: ClientSettings;
   /** Handed down rather than copied: lib/settings is server-only, and a second
@@ -121,6 +123,7 @@ export function SettingsTabs({
   pbUrl: string;
   account: { name: string; username: string; selfOnly: boolean };
   initialSection: Section;
+  webhook: { url: string; status: WebhookStatus };
 }) {
   const [section, setSection] = useState<Section>(initialSection);
 
@@ -208,7 +211,7 @@ export function SettingsTabs({
         {section === "veza" && <ConnectionTab connection={connection} pbUrl={pbUrl} account={account} />}
         {section === "ai" && <AiTab settings={settings} />}
         {section === "trgovina" && <ShopTab settings={settings} />}
-        {section === "instagram" && <InstagramTab settings={settings} initialAccounts={igAccounts} />}
+        {section === "instagram" && <InstagramTab settings={settings} initialAccounts={igAccounts} webhook={webhook} />}
         {section === "poruke" && <QuickRepliesTab initial={settings.quickReplies} />}
         {section === "prepoznavanje" && <ExtractionTab settings={settings} defaultPrompt={defaultPrompt} />}
         {section === "artikli" && <ArticlesTab settings={settings} defaultPrompt={defaultProductPrompt} />}
@@ -943,10 +946,11 @@ function AssistantTab({ settings }: { settings: ClientSettings }) {
 }
 
 function InstagramTab({
-  settings, initialAccounts,
+  settings, initialAccounts, webhook,
 }: {
   settings: ClientSettings;
   initialAccounts: IgAccountView[];
+  webhook: { url: string; status: WebhookStatus };
 }) {
   const [state, action, saving] = useActionState<SaveState, FormData>(saveSettings, {});
   const [accounts, setAccounts] = useState(initialAccounts);
@@ -1106,7 +1110,114 @@ function InstagramTab({
           )}
         </div>
       </section>
+
+      <WebhookCard webhook={webhook} hasSecret={settings.hasIgAppSecret} initialToken={settings.igWebhookToken} />
     </div>
+  );
+}
+
+function WebhookCard({
+  webhook, hasSecret, initialToken,
+}: {
+  webhook: { url: string; status: WebhookStatus };
+  hasSecret: boolean;
+  initialToken: string;
+}) {
+  const [token, setToken] = useState(initialToken);
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState("");
+  const local = /^http:\/\/(localhost|127\.|\[::1\])/.test(webhook.url);
+  const { lastEventAt, lastRejectedAt, received } = webhook.status;
+
+  async function copy(label: string, value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(label);
+      setTimeout(() => setCopied(""), 1500);
+    } catch {
+      setCopied("");
+    }
+  }
+
+  async function generate() {
+    setBusy(true);
+    const result = await generateWebhookToken();
+    setBusy(false);
+    if (result.token) setToken(result.token);
+  }
+
+  return (
+    <section className={card}>
+      <h3 className={legend}>Poruke uživo (webhook)</h3>
+      <p className="mb-3 max-w-[65ch] text-xs leading-relaxed text-stone-500 dark:text-stone-400">
+        Instagram javlja svaku novu poruku čim stigne, pa se Poruke osvježe
+        odmah umjesto jednom u minuti. U Meta App Dashboardu: Instagram → API
+        setup with Instagram login → <em>Configure webhooks</em>. Upišite adresu i
+        token odavde, kliknite <em>Verify and save</em>, pa uključite polje{" "}
+        <strong>messages</strong>.
+      </p>
+
+      {local && (
+        <p className="mb-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300">
+          Ova adresa je lokalna i Meta je ne može dosegnuti. Postavite webhook s
+          objavljene instalacije GEMA-e.
+        </p>
+      )}
+      {!hasSecret && (
+        <p className="mb-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300">
+          Treba spremljeni Instagram app secret (gore): njime se provjerava da
+          poruka stvarno dolazi od Mete. Bez njega se svaka odbija.
+        </p>
+      )}
+
+      <dl className="flex flex-col gap-3 text-sm">
+        <div className="flex flex-col gap-1">
+          <dt className="text-stone-700 dark:text-stone-300">Callback URL</dt>
+          <dd className="m-0 flex items-center gap-2">
+            <span className="min-w-0 flex-1 truncate tracking-wide rounded-md border border-stone-200 bg-stone-50 px-3 py-2 text-xs dark:border-stone-700 dark:bg-stone-950">
+              {webhook.url || "—"}
+            </span>
+            <button type="button" onClick={() => copy("url", webhook.url)} disabled={!webhook.url}
+              className="shrink-0 rounded-md border border-stone-300 px-2.5 py-1.5 text-xs text-stone-700 hover:bg-stone-100 disabled:opacity-50 dark:border-stone-600 dark:text-stone-300 dark:hover:bg-stone-800">
+              {copied === "url" ? "Kopirano" : "Kopiraj"}
+            </button>
+          </dd>
+        </div>
+        <div className="flex flex-col gap-1">
+          <dt className="text-stone-700 dark:text-stone-300">Verify token</dt>
+          <dd className="m-0 flex items-center gap-2">
+            <span className="min-w-0 flex-1 truncate tracking-wide rounded-md border border-stone-200 bg-stone-50 px-3 py-2 text-xs dark:border-stone-700 dark:bg-stone-950">
+              {token || "još nije generiran"}
+            </span>
+            {token && (
+              <button type="button" onClick={() => copy("token", token)}
+                className="shrink-0 rounded-md border border-stone-300 px-2.5 py-1.5 text-xs text-stone-700 hover:bg-stone-100 dark:border-stone-600 dark:text-stone-300 dark:hover:bg-stone-800">
+                {copied === "token" ? "Kopirano" : "Kopiraj"}
+              </button>
+            )}
+            <button type="button" onClick={generate} disabled={busy}
+              className="shrink-0 rounded-md border border-stone-300 px-2.5 py-1.5 text-xs text-stone-700 hover:bg-stone-100 disabled:opacity-50 dark:border-stone-600 dark:text-stone-300 dark:hover:bg-stone-800">
+              {token ? "Novi token" : "Generiraj"}
+            </button>
+          </dd>
+          {token && (
+            <p className="text-xs text-stone-500 dark:text-stone-400">
+              Novi token vrijedi odmah; stari prestaje, pa ga treba zamijeniti i u Meti.
+            </p>
+          )}
+        </div>
+      </dl>
+
+      <dl className="mt-4 flex flex-col gap-2 border-t border-stone-200 pt-3 text-sm dark:border-stone-700">
+        <Row term="Zadnja poruka preko webhooka"
+          value={lastEventAt ? formatDateTime(lastEventAt) : "još nijedna"}
+          tone={lastEventAt ? "ok" : undefined} />
+        <Row term="Primljeno ukupno" value={String(received)} />
+        {lastRejectedAt && (
+          <Row term="Zadnja odbijena (kriv potpis)" value={formatDateTime(lastRejectedAt)} tone="bad" />
+        )}
+      </dl>
+    </section>
   );
 }
 
@@ -1128,7 +1239,7 @@ function ConnectionTab({
           <Row term="Naloga u bazi" value={connection.ok ? String(connection.orders) : "—"} />
         </dl>
         <p className="mt-3 text-xs text-stone-500 dark:text-stone-400">
-          Mijenja se kroz <code className="rounded border border-stone-200 bg-stone-50 px-1 dark:border-stone-700 dark:bg-stone-950">NEXT_PUBLIC_PB_URL</code>, jer
+          Mijenja se kroz <span className="rounded border border-stone-200 bg-stone-50 px-1 tracking-wide dark:border-stone-700 dark:bg-stone-950">NEXT_PUBLIC_PB_URL</span>, jer
           aplikacija se na nju spaja već pri pokretanju.
         </p>
       </section>

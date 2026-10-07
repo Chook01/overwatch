@@ -118,28 +118,111 @@ export function Inbox({ initial, quickReplies }: { initial: ThreadsState; quickR
     return () => { cancelled = true; };
   }, [initial]);
 
+  /**
+   * Whether new messages arrive as they happen (Meta's webhook, relayed by the
+   * server) rather than being found by the minute check. Only true once a
+   * real delivery has been seen: an open line with nothing configured on
+   * Meta's side would otherwise read as live and slow the check for nothing.
+   */
+  const [live, setLive] = useState(false);
+  const liveRef = useRef(false);
+  const pollRef = useRef<() => void>(() => {});
+
   useEffect(() => {
+    let running = false;
+    let again = false;
+    let last = Date.now();
+
     const tick = async () => {
-      // Skipped while a request of the operator's is in flight, and while the
-      // tab is in the background — nobody is reading it, and the calls still
-      // count against the rate limit.
-      if (busyRef.current || document.visibilityState !== "visible") return;
-
-      const next = await pollThreads(known.current);
-      if (next.error || !next.threads) return;
-
-      setState((prev) => ({ ...prev, ...next }));
-      // Merged, not replaced: the poll only carries threads that moved, and
-      // everything else is already held.
-      if (next.messages && Object.keys(next.messages).length > 0) {
-        setCache((prev) => ({ ...prev, ...next.messages }));
+      if (running) {
+        // A nudge during a check: run once more after it, not in parallel.
+        again = true;
+        return;
       }
-      setPolledAt(next.checkedAt ?? new Date().toISOString());
-    };
+      // Skipped while the tab is in the background — nobody is reading it,
+      // and the calls still count against the rate limit. Coming back to it
+      // catches up (below).
+      if (document.visibilityState !== "visible") return;
+      if (busyRef.current) {
+        // Mid-send or mid-save: try again shortly rather than drop a nudge
+        // that would otherwise wait for the next scheduled check.
+        setTimeout(() => pollRef.current(), 2_000);
+        return;
+      }
 
-    const timer = setInterval(tick, 60_000);
-    return () => clearInterval(timer);
+      running = true;
+      last = Date.now();
+      try {
+        const next = await pollThreads(known.current);
+        if (next.error || !next.threads) return;
+
+        setState((prev) => ({ ...prev, ...next }));
+        // Merged, not replaced: the poll only carries threads that moved, and
+        // everything else is already held. Messages still awaiting
+        // Instagram's confirmation are kept on top of what came back.
+        if (next.messages && Object.keys(next.messages).length > 0) {
+          setCache((prev) => {
+            const merged = { ...prev };
+            for (const [key, list] of Object.entries(next.messages!)) {
+              const pending = (prev[key] ?? []).filter((m) => m.pending);
+              merged[key] = [...list, ...pending];
+            }
+            return merged;
+          });
+        }
+        setPolledAt(next.checkedAt ?? new Date().toISOString());
+      } finally {
+        running = false;
+        if (again) {
+          again = false;
+          void tick();
+        }
+      }
+    };
+    pollRef.current = () => void tick();
+
+    // Every minute without webhooks; every five with them, as a safety net
+    // for a delivery Meta drops.
+    const timer = setInterval(() => {
+      if (Date.now() - last >= (liveRef.current ? 300_000 : 60_000)) void tick();
+    }, 15_000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible" && Date.now() - last > 30_000) void tick();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, []);
+
+  useEffect(() => {
+    if (typeof EventSource === "undefined") return;
+    const source = new EventSource("/api/instagram/events");
+    const goLive = () => {
+      liveRef.current = true;
+      setLive(true);
+    };
+    source.addEventListener("hello", (e) => {
+      try {
+        if (JSON.parse((e as MessageEvent).data).lastEventAt) goLive();
+      } catch {
+        // A garbled greeting changes nothing; the minute check carries on.
+      }
+    });
+    source.addEventListener("inbox", () => {
+      goLive();
+      pollRef.current();
+    });
+    // EventSource reconnects by itself; until it does, the check runs every
+    // minute again.
+    source.onerror = () => {
+      liveRef.current = false;
+      setLive(false);
+    };
+    return () => source.close();
+  }, []);
+
   const open = threads.find((t) => t.key === openId) ?? null;
   const openDraft = draft && open && draft.threadId === open.key ? draft.value : null;
 
@@ -376,7 +459,15 @@ export function Inbox({ initial, quickReplies }: { initial: ThreadsState; quickR
           </span>
         )}
         <span className="ml-auto flex items-center gap-3">
-          {polledAt && (
+          {live ? (
+            <span
+              className="flex items-center gap-1.5 text-xs text-stone-500 dark:text-stone-400"
+              title="Nove poruke stižu čim ih Instagram javi."
+            >
+              <span className="size-1.5 rounded-full bg-emerald-500" aria-hidden />
+              uživo
+            </span>
+          ) : polledAt && (
             <span className="text-xs text-stone-400 dark:text-stone-500">
               osvježeno u {formatDateTime(polledAt)}
             </span>

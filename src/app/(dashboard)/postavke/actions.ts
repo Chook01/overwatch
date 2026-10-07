@@ -1,5 +1,6 @@
 "use server";
 
+import { randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { auth } from "@/auth";
 import { readSettings, writeSettings, hintFor } from "@/lib/settings";
@@ -340,4 +341,19 @@ export async function deleteQuickReply(id: string) {
 
 export async function reorderQuickReply(id: string, by: -1 | 1) {
   return changeQuickReplies((list) => ({ ok: true, list: moveQuickReply(list, id, by) }), "");
+}
+
+/* ------------------------------------------------------------ webhook */
+
+/**
+ * A fresh verify token for Meta's webhook check. Replacing it means pasting
+ * the new one into Meta too; the old one stops working at once.
+ */
+export async function generateWebhookToken(): Promise<{ token?: string; error?: string }> {
+  if (!(await auth())?.user) return { error: "Niste prijavljeni." };
+  const current = await readSettings();
+  const token = randomBytes(24).toString("base64url");
+  await writeSettings({ ...current, igWebhookToken: token });
+  revalidatePath("/postavke");
+  return { token };
 }

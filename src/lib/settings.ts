@@ -200,6 +200,13 @@ const Settings = z.object({
    * version string, real or invented, answers with the same token error.
    */
   igApiVersion: z.string().trim().default("v26.0"),
+  /**
+   * Shared with Meta when the webhook address is set up, and answered back
+   * on its one-time check. Not a credential in the way the app secret is —
+   * it proves only that whoever configured Meta could read this page — so
+   * it is shown on screen to be copied.
+   */
+  igWebhookToken: z.string().default(""),
 
   /**
    * The model behind /asistent. It has to call tools reliably, which is a

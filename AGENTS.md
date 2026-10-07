@@ -237,3 +237,17 @@ settings, via the same gateway and key) over the shop and the order register.
 - Limit is **1000 bytes**, not characters; č/ž count double.
 - Saved answers live in settings (`quickReplies`), edited one change at a time
   in Postavke → Poruke. Choosing one inserts it into the box; it never sends.
+
+## Instagram webhook
+
+- `/api/instagram/webhook` is the only public route besides sign-in (see
+  `proxy.ts`). GET answers Meta's check with the generated `igWebhookToken`;
+  every POST must carry `X-Hub-Signature-256` over the raw body with the
+  Instagram app secret (`lib/igWebhook.ts`), or it is refused.
+- A delivery is a **nudge, not data**: it publishes "account X has news" on an
+  in-process bus (`lib/inboxEvents.ts`, kept on globalThis for dev reloads),
+  and open inboxes get it over `/api/instagram/events` (SSE, signed-in only)
+  and re-poll through the usual calls. The payload's text is never shown, so
+  a forged delivery that somehow passed could cause one refresh, no more.
+- One container is assumed: the bus is in memory. Scaling to several replicas
+  would need a shared channel.

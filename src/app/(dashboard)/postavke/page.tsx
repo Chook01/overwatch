@@ -1,4 +1,6 @@
+import { headers } from "next/headers";
 import { auth } from "@/auth";
+import { readWebhookStatus } from "@/lib/inboxEvents";
 import { listOrders, PB_URL, PbError } from "@/lib/pocketbase";
 import {
   DEFAULT_CAPTION_PROMPT, DEFAULT_IMAGE_PROMPT, DEFAULT_PRODUCT_PROMPT,
@@ -13,6 +15,13 @@ export default async function PostavkePage(props: PageProps<"/postavke">) {
   const requested = typeof odjeljak === "string" ? odjeljak : "";
   const session = await auth();
   const settings = await readClientSettings();
+
+  // The address Meta must call, as this deployment is reached from outside —
+  // behind Portainer's proxy the forwarded host is the real one.
+  const h = await headers();
+  const host = h.get("x-forwarded-host") ?? h.get("host") ?? "";
+  const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") || host.startsWith("127.") ? "http" : "https");
+  const webhookUrl = host ? `${proto}://${host}/api/instagram/webhook` : "";
 
   // A live count doubles as a connection check: if this throws, the page says
   // so rather than the next feature failing somewhere less obvious.
@@ -44,6 +53,7 @@ export default async function PostavkePage(props: PageProps<"/postavke">) {
         defaultCaptionPrompt={DEFAULT_CAPTION_PROMPT}
         igAccounts={(await readAccounts()).map(toView)}
         initialSection={isSettingsSection(requested) ? requested : "znacajke"}
+        webhook={{ url: webhookUrl, status: await readWebhookStatus() }}
         connection={connection}
         pbUrl={PB_URL}
         account={{

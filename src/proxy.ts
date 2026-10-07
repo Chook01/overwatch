@@ -9,7 +9,11 @@ export default auth((req) => {
   const { pathname } = req.nextUrl;
 
   const isPublic =
-    pathname === "/prijava" || pathname.startsWith("/api/auth");
+    pathname === "/prijava" ||
+    pathname.startsWith("/api/auth") ||
+    // Meta calls this without a session; the route checks Meta's signature
+    // on every delivery instead.
+    pathname === "/api/instagram/webhook";
   if (isPublic) return NextResponse.next();
 
   if (!req.auth) {

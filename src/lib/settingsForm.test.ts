@@ -38,6 +38,7 @@ const held: Settings = {
   igAppId: "2386821805185117",
   igAppSecret: "ig_secret",
   igApiVersion: "v23.0",
+  igWebhookToken: "",
   assistantModel: "anthropic/claude-sonnet-5",
   disabledFeatures: [],
   quickReplies: [],

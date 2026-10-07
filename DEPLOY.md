@@ -93,3 +93,24 @@ ticked. The volume is untouched, so settings and tokens survive.
 
 The container reports healthy once `/prijava` answers, not merely once the
 port is open — Next accepts connections before it has finished starting.
+
+## Instagram messages in real time (webhook)
+
+Optional; without it Poruke checks Instagram once a minute.
+
+1. Postavke → Instagram → **Poruke uživo**: press **Generiraj** for a verify
+   token. The callback address is shown there, built from how the deployed
+   GEMA is reached. It must be public `https://` — a local address cannot be
+   reached by Meta.
+2. Meta App Dashboard → Instagram → API setup with Instagram login →
+   **Configure webhooks**: paste the callback URL and verify token, **Verify
+   and save**, then switch on the **messages** field.
+3. The Instagram app secret must be saved in Postavke: every delivery is
+   checked against it, and one without a valid signature is refused (401).
+
+Postavke shows when the last delivery arrived. The inbox shows **uživo** once
+one has, and then checks Instagram only every five minutes as a safety net.
+
+If a reverse proxy sits in front of the container, it must not buffer
+`/api/instagram/events` (Server-Sent Events). The route sends
+`X-Accel-Buffering: no`, which nginx honours.
