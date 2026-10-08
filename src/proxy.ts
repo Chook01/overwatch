@@ -13,7 +13,10 @@ export default auth((req) => {
     pathname.startsWith("/api/auth") ||
     // Meta calls this without a session; the route checks Meta's signature
     // on every delivery instead.
-    pathname === "/api/instagram/webhook";
+    pathname === "/api/instagram/webhook" ||
+    // Photos sent in replies: Instagram fetches them without a session. The
+    // ids are random and unlisted (lib/mediaStore).
+    pathname.startsWith("/api/media/");
   if (isPublic) return NextResponse.next();
 
   if (!req.auth) {

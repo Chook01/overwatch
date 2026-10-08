@@ -4,8 +4,8 @@ import { revalidatePath } from "next/cache";
 import { auth } from "@/auth";
 import { extractNote } from "@/lib/extract";
 import {
-  conversationMessages, IgError, listConversations, MAX_MESSAGE_BYTES,
-  sendTextMessage, threadText,
+  conversationMessages, IgError, isPubliclyFetchable, listConversations, MAX_MESSAGE_BYTES,
+  sendImageMessage, sendTextMessage, threadText,
   type IgAttachment,
 } from "@/lib/instagram";
 import { readAccounts, type IgAccount } from "@/lib/instagramAccounts";
@@ -16,6 +16,9 @@ import { createOrder, PbError } from "@/lib/pocketbase";
 import type { OrderLocation } from "@/lib/types";
 import { readSettings } from "@/lib/settings";
 import { renewDueTokens } from "@/lib/tokenRenewal";
+import { checkImage } from "@/lib/media";
+import { saveMedia } from "@/lib/mediaStore";
+import { publicOrigin } from "@/lib/publicOrigin";
 import { totalFor } from "@/lib/proposals";
 
 export interface ThreadView {
@@ -356,6 +359,59 @@ export async function sendReply(input: {
     return { messageId: sent.messageId, sentAt: new Date().toISOString() };
   } catch (error) {
     return { error: error instanceof IgError ? error.message : "Poruka nije poslana." };
+  }
+}
+
+/**
+ * Send one photo into a thread: a saved quick photo, or a file picked on the
+ * computer.
+ *
+ * Instagram fetches the picture from an address rather than taking the
+ * bytes, so the photo is stored and served by GEMA first. That only works
+ * where Meta can reach this deployment — checked before anything is stored,
+ * so a laptop gets a sentence instead of Meta's "could not fetch".
+ */
+export async function sendPhoto(form: FormData): Promise<ReplyState> {
+  const session = await auth();
+  if (!session?.user) return { error: "Niste prijavljeni." };
+
+  const conversationId = String(form.get("conversationId") ?? "");
+  const accountName = String(form.get("account") ?? "");
+  const recipientId = String(form.get("recipientId") ?? "");
+  if (!conversationId || !recipientId) return { error: "Ne zna se kome poslati — osvježite popis razgovora." };
+
+  const origin = await publicOrigin();
+  if (!origin || !isPubliclyFetchable(`${origin}/`)) {
+    return {
+      error: "Slike se mogu slati samo s objavljene GEMA-e: Instagram sliku dohvaća sam, a ova adresa mu nije dostupna.",
+    };
+  }
+
+  const settings = await readSettings();
+  const account = (await readAccounts()).find((a) => a.username === accountName);
+  if (!account) return { error: "Račun nije povezan." };
+
+  let mediaId: string;
+  const quickId = String(form.get("quickPhotoId") ?? "");
+  if (quickId) {
+    const quick = settings.quickPhotos.find((p) => p.id === quickId);
+    if (!quick) return { error: "Ta brza slika više ne postoji." };
+    mediaId = quick.mediaId;
+  } else {
+    const file = form.get("photo");
+    if (!(file instanceof File)) return { error: "Nije odabrana slika." };
+    const problem = checkImage(file.type, file.size);
+    if (problem) return { error: problem };
+    mediaId = await saveMedia(new Uint8Array(await file.arrayBuffer()), file.type, "sent");
+  }
+
+  try {
+    const sent = await sendImageMessage(
+      account.token, account.userId, recipientId, `${origin}/api/media/${mediaId}`, settings,
+    );
+    return { messageId: sent.messageId, sentAt: new Date().toISOString() };
+  } catch (error) {
+    return { error: error instanceof IgError ? error.message : "Slika nije poslana." };
   }
 }
 

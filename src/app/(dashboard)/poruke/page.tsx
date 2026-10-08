@@ -36,7 +36,7 @@ async function InboxLoader() {
   // cost is per-request latency that overlaps. The whole inbox arrives for
   // roughly the price of a single thread, and switching then costs nothing.
   const [initial, settings] = await Promise.all([listThreads(), readSettings()]);
-  return <Inbox initial={initial} quickReplies={settings.quickReplies} />;
+  return <Inbox initial={initial} quickReplies={settings.quickReplies} quickPhotos={settings.quickPhotos} />;
 }
 
 function InboxSkeleton() {

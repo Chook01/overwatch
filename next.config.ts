@@ -59,6 +59,10 @@ const nextConfig: NextConfig = {
     // prefix — it cannot be pointed at anything else. Switched on only when
     // the API really is local, so a deployed build never carries it.
     dangerouslyAllowLocalIP: isLocalPocketBase,
+    // Quick photos are full-size product shots, up to 8 MB; the reply box
+    // and Postavke show them as thumbnails. Only this path, and no query
+    // string, so the optimiser cannot be aimed at anything else here.
+    localPatterns: [{ pathname: "/api/media/**", search: "" }],
     remotePatterns: [
       // Instagram serves message attachments from these two, on signed urls
       // that expire. They are rendered `unoptimized`, so the optimiser never

@@ -3,6 +3,7 @@ import path from "node:path";
 import { z } from "zod";
 import { isFeatureId } from "./features.ts";
 import { QuickReply } from "./replies.ts";
+import { QuickPhoto } from "./media.ts";
 
 /**
  * Application settings, stored in a file next to the app rather than in
@@ -229,6 +230,8 @@ const Settings = z.object({
 
   /** Saved answers offered in the Poruke reply box, in the order listed. */
   quickReplies: z.array(QuickReply).default([]),
+  /** Saved photos offered in the reply box ("Brze slike"); files in data/media. */
+  quickPhotos: z.array(QuickPhoto).default([]),
 });
 
 export type Settings = z.infer<typeof Settings>;

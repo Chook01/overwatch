@@ -9,6 +9,10 @@ import { MAX_MESSAGE_BYTES } from "@/lib/instagram";
 import {
   moveQuickReply, removeQuickReply, upsertQuickReply, type QuickReply,
 } from "@/lib/replies";
+import {
+  checkImage, MAX_QUICK_PHOTOS, moveItem, renameItem, type QuickPhoto,
+} from "@/lib/media";
+import { deleteMedia, saveMedia } from "@/lib/mediaStore";
 import { pingWoo, WooError } from "@/lib/woocommerce";
 import { pingWordPress, WpError } from "@/lib/wordpress";
 import {
@@ -356,4 +360,61 @@ export async function generateWebhookToken(): Promise<{ token?: string; error?: 
   await writeSettings({ ...current, igWebhookToken: token });
   revalidatePath("/postavke");
   return { token };
+}
+
+/* ------------------------------------------------------- quick photos */
+
+export type QuickPhotosState = { list?: QuickPhoto[]; error?: string; ok?: string };
+
+export async function addQuickPhoto(form: FormData): Promise<QuickPhotosState> {
+  if (!(await auth())?.user) return { error: "Niste prijavljeni." };
+  const title = String(form.get("title") ?? "").trim();
+  const file = form.get("photo");
+  if (!title) return { error: "Upišite naziv." };
+  if (title.length > 60) return { error: "Naziv je predug." };
+  if (!(file instanceof File)) return { error: "Odaberite sliku." };
+  const problem = checkImage(file.type, file.size);
+  if (problem) return { error: problem };
+
+  const current = await readSettings();
+  if (current.quickPhotos.length >= MAX_QUICK_PHOTOS) {
+    return { error: `Najviše ${MAX_QUICK_PHOTOS} brzih slika.`, list: current.quickPhotos };
+  }
+  const mediaId = await saveMedia(new Uint8Array(await file.arrayBuffer()), file.type, "quick");
+  const list = [...current.quickPhotos, { id: crypto.randomUUID().slice(0, 8), title, mediaId }];
+  await writeSettings({ ...current, quickPhotos: list });
+  revalidatePath("/poruke");
+  return { list, ok: "Slika je dodana." };
+}
+
+export async function removeQuickPhoto(id: string): Promise<QuickPhotosState> {
+  if (!(await auth())?.user) return { error: "Niste prijavljeni." };
+  const current = await readSettings();
+  const photo = current.quickPhotos.find((p) => p.id === id);
+  const list = current.quickPhotos.filter((p) => p.id !== id);
+  await writeSettings({ ...current, quickPhotos: list });
+  // The file goes too. A copy already sent stays in the customer's thread —
+  // Instagram keeps its own.
+  if (photo) await deleteMedia(photo.mediaId);
+  revalidatePath("/poruke");
+  return { list, ok: "Slika je uklonjena." };
+}
+
+export async function moveQuickPhoto(id: string, by: -1 | 1): Promise<QuickPhotosState> {
+  if (!(await auth())?.user) return { error: "Niste prijavljeni." };
+  const current = await readSettings();
+  const list = moveItem(current.quickPhotos, id, by);
+  await writeSettings({ ...current, quickPhotos: list });
+  revalidatePath("/poruke");
+  return { list };
+}
+
+export async function renameQuickPhoto(id: string, title: string): Promise<QuickPhotosState> {
+  if (!(await auth())?.user) return { error: "Niste prijavljeni." };
+  const current = await readSettings();
+  const result = renameItem(current.quickPhotos, id, title);
+  if (!result.ok) return { error: result.error, list: current.quickPhotos };
+  await writeSettings({ ...current, quickPhotos: result.list });
+  revalidatePath("/poruke");
+  return { list: result.list, ok: "Spremljeno." };
 }

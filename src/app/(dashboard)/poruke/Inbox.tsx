@@ -6,19 +6,26 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { formatDateTime, timeAgo } from "@/lib/date";
 import { transcript, type IgAttachment } from "@/lib/instagram";
 import type { QuickReply } from "@/lib/replies";
+import type { QuickPhoto } from "@/lib/media";
 import {
-  listThreads, loadMessages, pollThreads, proposeOrder, readThread, saveOrder, sendReply,
+  listThreads, loadMessages, pollThreads, proposeOrder, readThread, saveOrder, sendPhoto, sendReply,
   type MessageView, type OrderDraft, type ThreadsState, type ThreadView,
 } from "./actions";
 import { OrderDraftPane } from "./OrderDraftPane";
-import { ReplyBox } from "./ReplyBox";
+import { photoSrc, ReplyBox, type PendingPhoto } from "./ReplyBox";
 
 const secondary =
   "rounded-md border border-stone-300 px-3 py-1.5 text-sm text-stone-700 hover:bg-stone-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-600 disabled:opacity-50 dark:border-stone-600 dark:text-stone-300 dark:hover:bg-stone-800";
 const primary =
   "rounded-md bg-brass-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-brass-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-600 focus-visible:ring-offset-2 disabled:opacity-50 dark:bg-brass-400 dark:text-stone-900 dark:hover:bg-brass-300 dark:focus-visible:ring-offset-stone-950";
 
-export function Inbox({ initial, quickReplies }: { initial: ThreadsState; quickReplies: QuickReply[] }) {
+export function Inbox({
+  initial, quickReplies, quickPhotos = [],
+}: {
+  initial: ThreadsState;
+  quickReplies: QuickReply[];
+  quickPhotos?: QuickPhoto[];
+}) {
   const [state, setState] = useState(initial);
   const [checks, setChecks] = useState(0);
   const [openId, setOpenId] = useState<string | null>(
@@ -50,6 +57,8 @@ export function Inbox({ initial, quickReplies }: { initial: ThreadsState; quickR
   const [polledAt, setPolledAt] = useState<string | null>(null);
   /** What is typed in each thread's reply box, kept while switching threads. */
   const [replies, setReplies] = useState<Record<string, string>>({});
+  /** Photos waiting to go with each thread's reply. */
+  const [trays, setTrays] = useState<Record<string, PendingPhoto[]>>({});
   const [sending, setSending] = useState(false);
   const [replyError, setReplyError] = useState<{ key: string; message: string } | null>(null);
 
@@ -253,54 +262,98 @@ export function Inbox({ initial, quickReplies }: { initial: ThreadsState; quickR
    * thread is read back afterwards in the background, for the stored copy.
    */
   async function reply(thread: ThreadView) {
-    const text = (replies[thread.key] ?? "").trim();
-    if (!text || sending) return;
-    const localId = `local-${Date.now()}`;
-    const at = new Date().toISOString();
+    const key = thread.key;
+    const text = (replies[key] ?? "").trim();
+    const photos = trays[key] ?? [];
+    if ((!text && photos.length === 0) || sending) return;
 
     setSending(true);
     setReplyError(null);
-    setReplies((prev) => ({ ...prev, [thread.key]: "" }));
-    setCache((prev) => ({
-      ...prev,
-      [thread.key]: [
-        ...(prev[thread.key] ?? []),
-        { id: localId, createdTime: at, text, fromUs: true, attachments: [], unsupported: false, pending: true },
-      ],
-    }));
+    setReplies((prev) => ({ ...prev, [key]: "" }));
+    setTrays((prev) => ({ ...prev, [key]: [] }));
 
-    const result = await sendReply({
-      conversationId: thread.conversationId,
-      account: thread.account,
-      recipientId: thread.recipientId,
-      text,
-    });
-    setSending(false);
+    const pendingBubble = (id: string, bubble: Partial<MessageView>) =>
+      setCache((prev) => ({
+        ...prev,
+        [key]: [
+          ...(prev[key] ?? []),
+          { id, createdTime: new Date().toISOString(), text: "", fromUs: true, attachments: [], unsupported: false, pending: true, ...bubble },
+        ],
+      }));
+    const confirm = (id: string, messageId?: string) =>
+      setCache((prev) => ({
+        ...prev,
+        [key]: (prev[key] ?? []).map((m) => (m.id === id ? { ...m, id: messageId || id, pending: false } : m)),
+      }));
+    const drop = (id: string) =>
+      setCache((prev) => ({ ...prev, [key]: (prev[key] ?? []).filter((m) => m.id !== id) }));
+    const fail = (message: string, restoreText: string, restorePhotos: PendingPhoto[]) => {
+      // Back into the box and the tray, so nothing chosen or typed is lost —
+      // and only into an empty box, since anything typed since is newer.
+      if (restoreText) {
+        setReplies((prev) => ({ ...prev, [key]: prev[key]?.trim() ? prev[key] : restoreText }));
+      }
+      if (restorePhotos.length) setTrays((prev) => ({ ...prev, [key]: [...restorePhotos, ...(prev[key] ?? [])] }));
+      setReplyError({ key, message });
+      setSending(false);
+    };
 
-    if (result.error) {
-      setCache((prev) => ({ ...prev, [thread.key]: (prev[thread.key] ?? []).filter((m) => m.id !== localId) }));
-      // Only back into an empty box: something typed since is newer.
-      setReplies((prev) => ({ ...prev, [thread.key]: prev[thread.key]?.trim() ? prev[thread.key] : text }));
-      setReplyError({ key: thread.key, message: result.error });
-      return;
+    let sentAny = false;
+
+    // Text first, then the photos: "evo slike" reads before the picture.
+    if (text) {
+      const id = `local-${Date.now()}`;
+      pendingBubble(id, { text });
+      const result = await sendReply({ conversationId: thread.conversationId, account: thread.account, recipientId: thread.recipientId, text });
+      if (result.error) {
+        drop(id);
+        fail(result.error, text, photos);
+        return;
+      }
+      confirm(id, result.messageId);
+      sentAny = true;
     }
 
-    setCache((prev) => ({
-      ...prev,
-      [thread.key]: (prev[thread.key] ?? []).map((m) =>
-        m.id === localId ? { ...m, id: result.messageId || localId, pending: false } : m),
-    }));
+    for (let i = 0; i < photos.length; i++) {
+      const photo = photos[i];
+      const id = `local-${Date.now()}-${i}`;
+      const src = photoSrc(photo);
+      pendingBubble(id, { attachments: [{ kind: "image", url: src, previewUrl: src, width: 0, height: 0 }] });
+
+      const form = new FormData();
+      form.set("conversationId", thread.conversationId);
+      form.set("account", thread.account);
+      form.set("recipientId", thread.recipientId);
+      if (photo.kind === "quick") form.set("quickPhotoId", photo.photo.id);
+      else form.set("photo", photo.file);
+
+      const result = await sendPhoto(form);
+      if (result.error) {
+        drop(id);
+        fail(result.error, "", photos.slice(i));
+        break;
+      }
+      confirm(id, result.messageId);
+      sentAny = true;
+    }
+    setSending(false);
+    if (!sentAny) return;
+
+    const at = new Date().toISOString();
     setState((prev) => ({
       ...prev,
       threads: (prev.threads ?? [])
-        .map((t) => (t.key === thread.key ? { ...t, preview: text, previewFromUs: true, updatedTime: result.sentAt ?? at } : t))
+        .map((t) => (t.key === key ? { ...t, preview: text || "Slika", previewFromUs: true, updatedTime: at } : t))
         .sort((a, b) => b.updatedTime.localeCompare(a.updatedTime)),
     }));
 
-    // The stored copy, without anyone waiting for it.
+    // The stored copy, without anyone waiting for it. Bubbles still awaiting
+    // confirmation stay on top of what comes back.
     readThread(thread.conversationId, thread.account).then((fresh) => {
       const messages = fresh.messages;
-      if (messages) setCache((prev) => ({ ...prev, [thread.key]: messages }));
+      if (messages) {
+        setCache((prev) => ({ ...prev, [key]: [...messages, ...(prev[key] ?? []).filter((m) => m.pending)] }));
+      }
     });
   }
 
@@ -637,8 +690,11 @@ export function Inbox({ initial, quickReplies }: { initial: ThreadsState; quickR
                 <ReplyBox
                   messages={cache[open.key]}
                   quickReplies={quickReplies}
+                  quickPhotos={quickPhotos}
                   value={replies[open.key] ?? ""}
                   onChange={(value) => setReplies((prev) => ({ ...prev, [open.key]: value }))}
+                  photos={trays[open.key] ?? []}
+                  onPhotosChange={(next) => setTrays((prev) => ({ ...prev, [open.key]: next }))}
                   onSend={() => reply(open)}
                   sending={sending}
                   error={replyError?.key === open.key ? replyError.message : null}

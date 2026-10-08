@@ -4,6 +4,7 @@ import { Fragment, useActionState, useState } from "react";
 import { FEATURES, type FeatureId } from "@/lib/features";
 import type { Section } from "./sections";
 import { QuickRepliesTab } from "./QuickRepliesTab";
+import { QuickPhotosCard } from "./QuickPhotosCard";
 import type { ClientSettings } from "@/lib/settings";
 import { daysLeft } from "@/lib/instagram";
 import { formatDateTime } from "@/lib/date";
@@ -55,7 +56,7 @@ const INTRO: Record<Section, string> = {
   ai: "Servis i ključ preko kojih idu svi pozivi modelima. Svaki alat bira svoj model u svom odjeljku.",
   trgovina: "WooCommerce ključevi i WordPress prijava za slike — ista stranica, dva ulaza.",
   instagram: "Instagram računi za poruke i objave.",
-  poruke: "Spremljeni odgovori koji se u Porukama ubacuju u okvir za odgovor jednim klikom.",
+  poruke: "Spremljeni odgovori i slike koji se u Porukama dodaju odgovoru jednim klikom.",
   prepoznavanje: "Čitanje cijene, kupca i stavki iz slobodnog opisa naloga.",
   artikli: "Prijedlog artikla iz fotografije gotovog rada.",
   objave: "Slika i opis za Instagram iz fotografije rada.",
@@ -218,7 +219,12 @@ export function SettingsTabs({
         {section === "ai" && <AiTab settings={settings} />}
         {section === "trgovina" && <ShopTab settings={settings} />}
         {section === "instagram" && <InstagramTab settings={settings} initialAccounts={igAccounts} webhook={webhook} />}
-        {section === "poruke" && <QuickRepliesTab initial={settings.quickReplies} />}
+        {section === "poruke" && (
+          <>
+            <QuickRepliesTab initial={settings.quickReplies} />
+            <QuickPhotosCard initial={settings.quickPhotos} />
+          </>
+        )}
         {section === "prepoznavanje" && <ExtractionTab settings={settings} defaultPrompt={defaultPrompt} />}
         {section === "artikli" && <ArticlesTab settings={settings} defaultPrompt={defaultProductPrompt} />}
         {section === "objave" && (

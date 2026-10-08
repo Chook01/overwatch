@@ -42,6 +42,7 @@ const held: Settings = {
   assistantModel: "anthropic/claude-sonnet-5",
   disabledFeatures: [],
   quickReplies: [],
+  quickPhotos: [],
 };
 
 function form(section: string, fields: Record<string, string>): FormData {

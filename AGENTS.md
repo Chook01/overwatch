@@ -260,3 +260,16 @@ renews any with ≤ 20 days left (at most once a day per token), started from
 and also fired, unawaited, when the inbox loads. A failure is stored on the
 account (`refreshError`) and shown in Postavke; the menu goes amber when a
 token is within a week of lapsing.
+
+## Photos in replies
+
+- Instagram takes an image **address**, not bytes. Photos picked in the reply
+  box, and saved quick photos, are stored in `data/media` (`lib/mediaStore.ts`)
+  and served publicly at `/api/media/<id>`; the id is 24 random bytes and
+  only ids in the index are served. Sent ones are pruned after 14 days.
+- So sending works only where Meta can reach GEMA; `sendPhoto` checks the
+  public origin first and says so on a laptop.
+- JPG/PNG/GIF up to 8 MB (`lib/media.ts`). HEIC and WebP are refused with a
+  reason, because Meta's own error for them is an unhelpful fetch failure.
+- Thumbnails go through the image optimiser (`localPatterns` allows
+  `/api/media/**` only, no query); a blob preview of a picked file does not.

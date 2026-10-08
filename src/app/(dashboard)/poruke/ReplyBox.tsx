@@ -1,14 +1,27 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { formatDateTime } from "@/lib/date";
+import { checkImage, IMAGE_TYPES, type QuickPhoto } from "@/lib/media";
 import {
   insertQuickReply, replyWindow, timeLeftLabel, utf8Bytes, type QuickReply,
 } from "@/lib/replies";
 
 /** Mirrors MAX_MESSAGE_BYTES in lib/instagram, which is server-side. */
 const MAX_BYTES = 1000;
+
+/** Photos per send: each is its own Instagram message, and ten in a row is spam. */
+export const MAX_ATTACHMENTS = 5;
+
+/** A photo waiting in the tray above the box. */
+export type PendingPhoto =
+  | { kind: "file"; key: string; file: File; preview: string }
+  | { kind: "quick"; key: string; photo: QuickPhoto };
+
+export const photoSrc = (p: PendingPhoto) =>
+  p.kind === "file" ? p.preview : `/api/media/${p.photo.mediaId}`;
 
 /**
  * The reply box under an open conversation.
@@ -21,17 +34,26 @@ const MAX_BYTES = 1000;
  * can go in front and the price can be changed before anything is sent.
  */
 export function ReplyBox({
-  messages, quickReplies, value, onChange, onSend, sending, error,
+  messages, quickReplies, quickPhotos, value, onChange, photos, onPhotosChange, onSend, sending, error,
 }: {
   messages: { createdTime: string; fromUs: boolean }[];
   quickReplies: QuickReply[];
+  quickPhotos: QuickPhoto[];
   value: string;
   onChange: (value: string) => void;
+  photos: PendingPhoto[];
+  onPhotosChange: (photos: PendingPhoto[]) => void;
   onSend: () => void;
   sending: boolean;
   error: string | null;
 }) {
   const [picking, setPicking] = useState(false);
+  const [pickingPhoto, setPickingPhoto] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const photoMenu = useRef<HTMLDivElement>(null);
+  /** Keys for tray entries; the same quick photo may be added twice. */
+  const nextKey = useRef(0);
   const [filter, setFilter] = useState("");
   const box = useRef<HTMLTextAreaElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -51,6 +73,54 @@ export function ReplyBox({
     };
   }, [picking]);
 
+  useEffect(() => {
+    if (!pickingPhoto) return;
+    const close = (e: MouseEvent) => {
+      if (photoMenu.current && !photoMenu.current.contains(e.target as Node)) setPickingPhoto(false);
+    };
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setPickingPhoto(false);
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [pickingPhoto]);
+
+  function addFiles(files: FileList | null) {
+    setPhotoError(null);
+    const next = [...photos];
+    for (const file of Array.from(files ?? [])) {
+      if (next.length >= MAX_ATTACHMENTS) {
+        setPhotoError(`Najviše ${MAX_ATTACHMENTS} slika odjednom.`);
+        break;
+      }
+      const problem = checkImage(file.type, file.size);
+      if (problem) {
+        setPhotoError(`${file.name}: ${problem}`);
+        continue;
+      }
+      next.push({ kind: "file", key: `f-${nextKey.current++}`, file, preview: URL.createObjectURL(file) });
+    }
+    onPhotosChange(next);
+  }
+
+  function addQuick(photo: QuickPhoto) {
+    setPhotoError(null);
+    if (photos.length >= MAX_ATTACHMENTS) {
+      setPhotoError(`Najviše ${MAX_ATTACHMENTS} slika odjednom.`);
+      return;
+    }
+    onPhotosChange([...photos, { kind: "quick", key: `q-${photo.id}-${nextKey.current++}`, photo }]);
+    setPickingPhoto(false);
+  }
+
+  function removePhoto(key: string) {
+    const gone = photos.find((p) => p.key === key);
+    if (gone?.kind === "file") URL.revokeObjectURL(gone.preview);
+    onPhotosChange(photos.filter((p) => p.key !== key));
+  }
+
   // Ticks once a minute: the inbox is left open for hours, and a window that
   // closed at 14:05 must not still offer to send at 16:00.
   const [now, setNow] = useState(() => Date.now());
@@ -62,7 +132,7 @@ export function ReplyBox({
   const bytes = utf8Bytes(value.trim());
   const tooLong = bytes > MAX_BYTES;
   const closed = win.state === "closed";
-  const canSend = !closed && !sending && value.trim() !== "" && !tooLong;
+  const canSend = !closed && !sending && (value.trim() !== "" || photos.length > 0) && !tooLong;
 
   const shown = filter.trim()
     ? quickReplies.filter((r) =>
@@ -161,6 +231,72 @@ export function ReplyBox({
           )}
         </div>
 
+        <div ref={photoMenu} className="relative">
+          <button
+            type="button"
+            onClick={() => setPickingPhoto((v) => !v)}
+            aria-expanded={pickingPhoto}
+            aria-haspopup="dialog"
+            className="rounded-md border border-stone-300 px-2.5 py-1 text-xs text-stone-700 hover:bg-stone-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-600 dark:border-stone-600 dark:text-stone-300 dark:hover:bg-stone-800"
+          >
+            Brze slike{quickPhotos.length > 0 && ` (${quickPhotos.length})`}
+          </button>
+          {pickingPhoto && (
+            <div className="absolute bottom-full left-0 z-20 mb-2 flex max-h-96 w-[min(24rem,85vw)] flex-col overflow-hidden rounded-lg border border-stone-200 bg-white shadow-lg dark:border-stone-700 dark:bg-stone-900">
+              {quickPhotos.length === 0 ? (
+                <p className="p-3 text-sm text-stone-500 dark:text-stone-400">Još nema spremljenih slika.</p>
+              ) : (
+                <ul className="grid grid-cols-3 gap-2 overflow-y-auto p-2">
+                  {quickPhotos.map((photo) => (
+                    <li key={photo.id}>
+                      <button
+                        type="button"
+                        onClick={() => addQuick(photo)}
+                        className="group flex w-full flex-col gap-1 rounded-md p-1 text-left hover:bg-brass-50 focus:bg-brass-50 focus:outline-none dark:hover:bg-stone-800 dark:focus:bg-stone-800"
+                      >
+                        <Image
+                          src={`/api/media/${photo.mediaId}`}
+                          alt={photo.title}
+                          width={160}
+                          height={160}
+                          sizes="112px"
+                          className="aspect-square w-full rounded object-cover"
+                        />
+                        <span className="truncate text-xs text-stone-700 dark:text-stone-300">{photo.title}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <Link
+                href="/postavke?odjeljak=poruke"
+                className="border-t border-stone-200 px-3 py-2 text-xs text-brass-700 hover:underline dark:border-stone-700 dark:text-brass-300"
+              >
+                Uredi brze slike u Postavkama
+              </Link>
+            </div>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => fileInput.current?.click()}
+          className="rounded-md border border-stone-300 px-2.5 py-1 text-xs text-stone-700 hover:bg-stone-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-600 dark:border-stone-600 dark:text-stone-300 dark:hover:bg-stone-800"
+        >
+          Slika…
+        </button>
+        <input
+          ref={fileInput}
+          type="file"
+          accept={Object.keys(IMAGE_TYPES).join(",")}
+          multiple
+          hidden
+          onChange={(e) => {
+            addFiles(e.target.files);
+            e.target.value = "";
+          }}
+        />
+
         {win.state === "open" && win.msLeft < 6 * 3600_000 && (
           <span className="text-amber-700 dark:text-amber-400">
             Za odgovor {timeLeftLabel(win.msLeft)}
@@ -170,6 +306,35 @@ export function ReplyBox({
           {bytes}/{MAX_BYTES}
         </span>
       </div>
+
+      {photos.length > 0 && (
+        <ul className="flex flex-wrap gap-2" aria-label="Slike za slanje">
+          {photos.map((p) => (
+            <li key={p.key} className="relative">
+              <Image
+                src={photoSrc(p)}
+                alt={p.kind === "quick" ? p.photo.title : p.file.name}
+                width={64}
+                height={64}
+                sizes="64px"
+                // A file from the computer is a blob: address the optimiser
+                // cannot fetch; a saved photo is resized like in the grid.
+                unoptimized={p.kind === "file"}
+                className="size-16 rounded-md border border-stone-200 object-cover dark:border-stone-700"
+              />
+              <button
+                type="button"
+                onClick={() => removePhoto(p.key)}
+                aria-label="Ukloni sliku"
+                className="absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full border border-stone-300 bg-white text-[11px] leading-none text-stone-600 hover:bg-stone-100 dark:border-stone-600 dark:bg-stone-900 dark:text-stone-300"
+              >
+                ×
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {photoError && <p className="text-xs text-red-700 dark:text-red-400">{photoError}</p>}
 
       <div className="flex items-end gap-2">
         <textarea
@@ -200,7 +365,9 @@ export function ReplyBox({
       {error ? (
         <p className="text-sm text-red-700 dark:text-red-400">{error}</p>
       ) : (
-        <p className="text-xs text-stone-400 dark:text-stone-500">Ctrl+Enter šalje.</p>
+        <p className="text-xs text-stone-400 dark:text-stone-500">
+          Ctrl+Enter šalje.{photos.length > 0 && " Tekst ide prvi, zatim slike."}
+        </p>
       )}
     </form>
   );

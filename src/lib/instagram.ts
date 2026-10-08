@@ -480,12 +480,22 @@ export async function sendTextMessage(
   text: string,
   settings: Pick<Settings, "igApiVersion">,
 ): Promise<SentMessage> {
+  return postMessage(token, selfId, recipientId, { text }, settings);
+}
+
+async function postMessage(
+  token: string,
+  selfId: string,
+  recipientId: string,
+  message: Record<string, unknown>,
+  settings: Pick<Settings, "igApiVersion">,
+): Promise<SentMessage> {
   let res: Response;
   try {
     res = await fetch(`${BASE}/${versionOf(settings)}/${selfId}/messages`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ recipient: { id: recipientId }, message: { text } }),
+      body: JSON.stringify({ recipient: { id: recipientId }, message }),
       cache: "no-store",
     });
   } catch (error) {
@@ -518,6 +528,20 @@ export async function sendTextMessage(
     throw new IgError(err?.message ?? `Instagram ${res.status}`, res.status, err?.code);
   }
   return { messageId: String(body?.message_id ?? "") };
+}
+
+/**
+ * Send a photo into a thread. Instagram fetches it from `imageUrl` itself,
+ * so the address must be public — the same constraint as publishing.
+ */
+export async function sendImageMessage(
+  token: string,
+  selfId: string,
+  recipientId: string,
+  imageUrl: string,
+  settings: Pick<Settings, "igApiVersion">,
+): Promise<SentMessage> {
+  return postMessage(token, selfId, recipientId, { attachment: { type: "image", payload: { url: imageUrl } } }, settings);
 }
 
 /* ------------------------------------------------------------ publishing */
