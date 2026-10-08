@@ -251,3 +251,12 @@ settings, via the same gateway and key) over the shop and the order register.
   a forged delivery that somehow passed could cause one refresh, no more.
 - One container is assumed: the bus is in memory. Scaling to several replicas
   would need a shared channel.
+
+## Instagram token renewal
+
+Tokens live 60 days and can only be renewed while alive. `lib/tokenRenewal.ts`
+renews any with ≤ 20 days left (at most once a day per token), started from
+`src/instrumentation.ts` — a check a minute after boot, then every six hours —
+and also fired, unawaited, when the inbox loads. A failure is stored on the
+account (`refreshError`) and shown in Postavke; the menu goes amber when a
+token is within a week of lapsing.

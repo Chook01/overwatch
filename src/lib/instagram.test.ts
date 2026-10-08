@@ -38,9 +38,9 @@ test("a token with plenty of life is left alone", () => {
   );
 });
 
-test("a token inside the last ten days is refreshed", () => {
+test("a token inside the last twenty days is refreshed", () => {
   assert.equal(
-    shouldRefresh({ expiresAt: inDays(9), connectedAt: agoDays(51) }, NOW),
+    shouldRefresh({ expiresAt: inDays(19), connectedAt: agoDays(41) }, NOW),
     true,
   );
 });
@@ -158,4 +158,17 @@ test("a real public address is allowed", () => {
   assert.equal(isPubliclyFetchable("https://graver-elite.com/x.jpg"), true);
   // 172.32 is outside the private range and must not be caught by the 172. test.
   assert.equal(isPubliclyFetchable("https://172.32.0.1/a.jpg"), true);
+});
+
+test("a token refreshed in the last day is not refreshed again", () => {
+  // The daily check and every inbox load both ask; one call a day is enough,
+  // and an unknown expiry would otherwise be retried on every page load.
+  assert.equal(
+    shouldRefresh({ expiresAt: null, connectedAt: agoDays(30), refreshedAt: agoDays(0.5) }, NOW),
+    false,
+  );
+  assert.equal(
+    shouldRefresh({ expiresAt: inDays(5), connectedAt: agoDays(55), refreshedAt: agoDays(2) }, NOW),
+    true,
+  );
 });

@@ -20,6 +20,12 @@ export interface IgAccount {
   expiresAt: string | null;
   connectedAt: string;
   refreshedAt: string | null;
+  /**
+   * Why the last automatic renewal failed, cleared by the next success.
+   * Shown in Postavke: a token that keeps failing to renew is a connection
+   * that will drop on a known date.
+   */
+  refreshError?: string | null;
 }
 
 /** An account as a client component may see it: everything but the token. */
@@ -71,5 +77,6 @@ export function toView(account: IgAccount): IgAccountView {
     expiresAt: account.expiresAt,
     connectedAt: account.connectedAt,
     refreshedAt: account.refreshedAt,
+    refreshError: account.refreshError ?? null,
   };
 }

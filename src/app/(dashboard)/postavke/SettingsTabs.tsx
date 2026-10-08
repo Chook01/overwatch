@@ -65,7 +65,8 @@ const INTRO: Record<Section, string> = {
 type Readiness = { tone: "ok" | "missing" | "off"; text: string } | null;
 
 /** What each menu entry says about itself, so a gap shows before it is opened. */
-function readiness(id: Section, s: ClientSettings, igAccounts: number): Readiness {
+function readiness(id: Section, s: ClientSettings, igList: IgAccountView[]): Readiness {
+  const igAccounts = igList.length;
   const off = (f: FeatureId) => s.disabledFeatures.includes(f);
   const shop = Boolean(s.wooUrl && s.hasWooKey && s.hasWooSecret);
   switch (id) {
@@ -73,10 +74,15 @@ function readiness(id: Section, s: ClientSettings, igAccounts: number): Readines
       return s.hasApiKey ? { tone: "ok", text: "povezano" } : { tone: "missing", text: "nema ključa" };
     case "trgovina":
       return shop ? { tone: "ok", text: "povezano" } : { tone: "missing", text: "nije postavljeno" };
-    case "instagram":
+    case "instagram": {
+      // A token a week from lapsing, or one whose renewal keeps failing, is a
+      // connection that will drop on a known date — worth amber in the menu.
+      const atRisk = igList.find((a) => a.refreshError || ((daysLeft(a.expiresAt) ?? 99) <= 7));
+      if (atRisk) return { tone: "missing", text: `@${atRisk.username}: token ističe` };
       return igAccounts > 0
         ? { tone: "ok", text: igAccounts === 1 ? "1 račun" : `${igAccounts} računa` }
         : { tone: "missing", text: "nema računa" };
+    }
     case "poruke":
       if (off("poruke")) return { tone: "off", text: "isključeno" };
       return null;
@@ -149,7 +155,7 @@ export function SettingsTabs({
           {NAV.map((g) => (
             <optgroup key={g.heading} label={g.heading}>
               {g.items.map((i) => {
-                const r = readiness(i.id, settings, igAccounts.length);
+                const r = readiness(i.id, settings, igAccounts);
                 return <option key={i.id} value={i.id}>{i.label}{r ? ` — ${r.text}` : ""}</option>;
               })}
             </optgroup>
@@ -164,7 +170,7 @@ export function SettingsTabs({
               {g.heading}
             </h2>
             {g.items.map((i) => {
-              const r = readiness(i.id, settings, igAccounts.length);
+              const r = readiness(i.id, settings, igAccounts);
               const active = section === i.id;
               return (
                 <button
@@ -1033,6 +1039,10 @@ function InstagramTab({
 
       <section className={card}>
         <h3 className={legend}>Povezani računi</h3>
+        <p className="-mt-1 mb-3 text-xs text-stone-500 dark:text-stone-400">
+          Tokeni se obnavljaju sami kad im ostane manje od 20 dana. „Produži” je
+          tu samo ako se želi odmah.
+        </p>
 
         {accounts.length === 0 ? (
           <p className="text-sm text-stone-500 dark:text-stone-400">
@@ -1056,6 +1066,11 @@ function InstagramTab({
                   >
                     {left === null ? "istek nepoznat" : `token vrijedi još ${left} dana`}
                   </span>
+                  {account.refreshError && (
+                    <span className="basis-full text-xs text-red-700 dark:text-red-400">
+                      Automatska obnova nije uspjela: {account.refreshError}
+                    </span>
+                  )}
                   <span className="ml-auto flex gap-2">
                     <button type="button" disabled={busy}
                       onClick={() => run(() => refreshInstagram(account.userId))}

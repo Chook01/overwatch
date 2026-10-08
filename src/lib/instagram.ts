@@ -157,25 +157,37 @@ export function daysLeft(expiresAt: string | null, now = Date.now()): number | n
   return Math.floor((at - now) / 86_400_000);
 }
 
+/** Days of life left at which a token is renewed. */
+export const RENEW_WITHIN_DAYS = 20;
+
 /**
  * Whether a token should be refreshed now.
  *
  * Meta refuses to refresh a token younger than 24 hours, so a freshly
- * connected account is left alone. Ten days of headroom means a week of nobody
- * opening the app does not cost the connection.
+ * connected account is left alone, and so is one refreshed in the last day —
+ * the daily check and the inbox both ask, and one call a day is plenty.
+ *
+ * Twenty days of headroom: renewal runs daily inside the server, so a few
+ * days would do, but a container that is stopped for a fortnight's holiday
+ * must still come back with live tokens.
  */
 export function shouldRefresh(
-  account: { expiresAt: string | null; connectedAt: string },
+  account: { expiresAt: string | null; connectedAt: string; refreshedAt?: string | null },
   now = Date.now(),
 ): boolean {
   const age = now - Date.parse(account.connectedAt);
   if (!Number.isFinite(age) || age < 25 * 3_600_000) return false;
 
+  if (account.refreshedAt) {
+    const since = now - Date.parse(account.refreshedAt);
+    if (Number.isFinite(since) && since < 24 * 3_600_000) return false;
+  }
+
   const left = daysLeft(account.expiresAt, now);
-  // An unknown expiry is worth a periodic attempt: it is the state a token
+  // An unknown expiry is worth a daily attempt: it is the state a token
   // lands in when Meta would not say, and refreshing teaches us the date.
   if (left === null) return true;
-  return left <= 10 && left > 0;
+  return left <= RENEW_WITHIN_DAYS && left > 0;
 }
 
 /* --------------------------------------------------------- conversations */

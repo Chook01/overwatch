@@ -15,6 +15,7 @@ import {
 import { createOrder, PbError } from "@/lib/pocketbase";
 import type { OrderLocation } from "@/lib/types";
 import { readSettings } from "@/lib/settings";
+import { renewDueTokens } from "@/lib/tokenRenewal";
 import { totalFor } from "@/lib/proposals";
 
 export interface ThreadView {
@@ -149,6 +150,10 @@ export async function listThreads(): Promise<ThreadsState> {
   const settings = await readSettings();
   const accounts = await readAccounts();
   if (accounts.length === 0) return { needsAccount: true };
+
+  // A second chance at renewal besides the daily check, not waited for: the
+  // inbox uses the token it has, and a renewed one is picked up next load.
+  void renewDueTokens().catch(() => {});
 
   const { threads, error } = await collectThreads(accounts, settings);
   if (error) return { error };
