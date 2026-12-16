@@ -29,6 +29,7 @@ Then add these under **Environment variables**:
 | --- | --- |
 | `NEXT_PUBLIC_PB_URL` | PocketBase origin, e.g. `https://order-api.graver-elite.com`. No trailing slash. |
 | `AUTH_SECRET` | `openssl rand -base64 32`. Changing it signs everyone out. |
+| `PB_INTERNAL_URL` | Optional; where the server reaches PocketBase without Cloudflare. See below. |
 | `TRACKING_URL` | Optional; the parcel tracking service. |
 | `PORT` | Host port, default `3100`. |
 
@@ -46,6 +47,31 @@ So it is passed as a build argument as well as an environment variable, and
 changing it needs a rebuild: in Portainer, **Update the stack** with *re-pull
 and rebuild* ticked. Editing the environment variable alone leaves the compiled
 address in place.
+
+## Reaching PocketBase without Cloudflare
+
+`NEXT_PUBLIC_PB_URL` is the address handed out in links: browsers, the image
+optimiser and Instagram all fetch photographs from it, so it stays public.
+The server's own API calls — sign-in, every read and write — go to
+`PB_INTERNAL_URL` when it is set, and fall back to the public address when it
+is not.
+
+It matters because Cloudflare's Bot Fight Mode (free plan, zone-wide, no
+exceptions) answers the server's POSTs with a challenge page. Sign-in then
+fails with "Neispravan e-mail ili lozinka" for every account, while the same
+login works from a laptop. Cloudflare → Security → Events shows it as
+*Managed Challenge / Bot fight mode* from the server's IP.
+
+- PocketBase on the same machine, published on a port:
+  `http://host.docker.internal:8090` (the compose file maps that name to the
+  host).
+- PocketBase in a container on a shared Docker network: `http://<its service
+  name>:8090`.
+
+It is read at run time, so changing it needs only a restart, not a rebuild.
+Postavke → Veza shows the address the server is actually using. A failed
+sign-in that is not a wrong password is logged as `[auth] PocketBase sign-in
+failed at …`.
 
 ## Instagram publishing needs a public PocketBase
 

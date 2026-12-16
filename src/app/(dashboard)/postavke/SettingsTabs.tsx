@@ -115,7 +115,7 @@ const DOT: Record<NonNullable<Readiness>["tone"], string> = {
 };
 
 export function SettingsTabs({
-  settings, connection, pbUrl, account, defaultPrompt, defaultProductPrompt,
+  settings, connection, pbUrl, pbApiUrl, account, defaultPrompt, defaultProductPrompt,
   defaultImagePrompt, defaultCaptionPrompt, igAccounts, initialSection, webhook,
 }: {
   settings: ClientSettings;
@@ -128,6 +128,7 @@ export function SettingsTabs({
   igAccounts: IgAccountView[];
   connection: { ok: true; orders: number } | { ok: false; message: string };
   pbUrl: string;
+  pbApiUrl: string | null;
   account: { name: string; username: string; selfOnly: boolean };
   initialSection: Section;
   webhook: { url: string; status: WebhookStatus };
@@ -215,7 +216,7 @@ export function SettingsTabs({
         )}
 
         {section === "znacajke" && <FeaturesTab settings={settings} igAccounts={igAccounts.length} onOpen={open} />}
-        {section === "veza" && <ConnectionTab connection={connection} pbUrl={pbUrl} account={account} />}
+        {section === "veza" && <ConnectionTab connection={connection} pbUrl={pbUrl} pbApiUrl={pbApiUrl} account={account} />}
         {section === "ai" && <AiTab settings={settings} />}
         {section === "trgovina" && <ShopTab settings={settings} />}
         {section === "instagram" && <InstagramTab settings={settings} initialAccounts={igAccounts} webhook={webhook} />}
@@ -1243,10 +1244,11 @@ function WebhookCard({
 }
 
 function ConnectionTab({
-  connection, pbUrl, account,
+  connection, pbUrl, pbApiUrl, account,
 }: {
   connection: { ok: true; orders: number } | { ok: false; message: string };
   pbUrl: string;
+  pbApiUrl: string | null;
   account: { name: string; username: string; selfOnly: boolean };
 }) {
   return (
@@ -1255,13 +1257,15 @@ function ConnectionTab({
         <h3 className={legend}>PocketBase</h3>
         <dl className="flex flex-col gap-2 text-sm">
           <Row term="Adresa" value={pbUrl} />
+          {pbApiUrl && <Row term="Poslužitelj se spaja na" value={pbApiUrl} />}
           <Row term="Stanje" value={connection.ok ? "Dostupan" : connection.message}
             tone={connection.ok ? "ok" : "bad"} />
           <Row term="Naloga u bazi" value={connection.ok ? String(connection.orders) : "—"} />
         </dl>
         <p className="mt-3 text-xs text-stone-500 dark:text-stone-400">
-          Mijenja se kroz <span className="rounded border border-stone-200 bg-stone-50 px-1 tracking-wide dark:border-stone-700 dark:bg-stone-950">NEXT_PUBLIC_PB_URL</span>, jer
-          aplikacija se na nju spaja već pri pokretanju.
+          Javna adresa mijenja se kroz <span className="rounded border border-stone-200 bg-stone-50 px-1 tracking-wide dark:border-stone-700 dark:bg-stone-950">NEXT_PUBLIC_PB_URL</span> i
+          traži ponovnu izgradnju. Poslužitelj se može spajati izravno, mimo
+          Cloudflarea, kroz <span className="rounded border border-stone-200 bg-stone-50 px-1 tracking-wide dark:border-stone-700 dark:bg-stone-950">PB_INTERNAL_URL</span>.
         </p>
       </section>
 

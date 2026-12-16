@@ -1,6 +1,16 @@
-import NextAuth from "next-auth";
+import NextAuth, { CredentialsSignin } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
-import { login } from "@/lib/pocketbase";
+import { login, PB_API_URL, PbError } from "@/lib/pocketbase";
+
+/**
+ * PocketBase answered with something other than "wrong credentials" — or not
+ * at all. Kept apart from a bad password, because reporting an unreachable
+ * database as "wrong e-mail or password" sends people resetting passwords
+ * that were never the problem.
+ */
+class PocketBaseUnavailable extends CredentialsSignin {
+  code = "pocketbase_unavailable";
+}
 
 declare module "next-auth" {
   interface Session {
@@ -55,8 +65,19 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             pbToken: token,
             selfOnly: Boolean(record.selfCreatedOrdersOnly),
           };
-        } catch {
-          return null;
+        } catch (error) {
+          // 400 is PocketBase's own "Failed to authenticate.": a real wrong
+          // e-mail or password. Anything else — a network failure, a proxy's
+          // HTML error page, a 403 from a firewall — is logged with the
+          // address used, never the password.
+          if (error instanceof PbError && error.status === 400) return null;
+          console.error(
+            `[auth] PocketBase sign-in failed at ${PB_API_URL}:`,
+            error instanceof PbError
+              ? `${error.status} ${error.message} ${JSON.stringify(error.data)?.slice(0, 300)}`
+              : error,
+          );
+          throw new PocketBaseUnavailable();
         }
       },
     }),

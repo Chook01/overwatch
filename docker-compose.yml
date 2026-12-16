@@ -19,8 +19,17 @@ services:
       # Sign-in sessions. Changing it signs everyone out.
       AUTH_SECRET: ${AUTH_SECRET:?generate with openssl rand -base64 32}
       NEXT_PUBLIC_PB_URL: ${NEXT_PUBLIC_PB_URL}
+      # Optional: where the server reaches PocketBase directly, skipping
+      # Cloudflare (whose Bot Fight Mode challenges server-to-server POSTs, so
+      # sign-in fails). Read at run time; no rebuild needed. Typically
+      # http://host.docker.internal:8090 when PocketBase runs on this host, or
+      # http://<service>:8090 when it shares a Docker network with this stack.
+      PB_INTERNAL_URL: ${PB_INTERNAL_URL:-}
       TRACKING_URL: ${TRACKING_URL:-}
       NODE_ENV: production
+    # Lets PB_INTERNAL_URL name the Docker host itself.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       # Settings, Instagram tokens, review queue and import history. Losing
       # this means re-entering every credential, so it is a named volume and

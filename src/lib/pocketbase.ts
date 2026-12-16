@@ -6,9 +6,31 @@ import { splitCaption } from "./post";
 import type { RawImage } from "./rawImages";
 import type { Order, OrderItem, OrderLocation, OrderStatus, PbList, PbUser } from "./types";
 
+/**
+ * The public PocketBase origin: what a browser, the image optimiser and
+ * Instagram are given in file links. Compiled in at build time.
+ */
 export const PB_URL = (
   process.env.NEXT_PUBLIC_PB_URL ?? "http://127.0.0.1:8090"
 ).replace(/\/$/, "");
+
+/**
+ * Where this server itself sends API requests. Read at run time, never
+ * compiled in, and falls back to the public origin.
+ *
+ * Set when PocketBase is reachable directly — same host, same Docker network —
+ * so sign-in and every read and write skip Cloudflare. Going through it, the
+ * server's POSTs were met by Bot Fight Mode with a challenge page, which the
+ * app could only read as "wrong e-mail or password".
+ */
+export const PB_API_URL = (process.env.PB_INTERNAL_URL || PB_URL).replace(/\/$/, "");
+
+/** A public file link rewritten to the internal origin, for the server's own fetches. */
+export function internalUrl(publicUrl: string): string {
+  return publicUrl.startsWith(PB_URL)
+    ? PB_API_URL + publicUrl.slice(PB_URL.length)
+    : publicUrl;
+}
 
 /** PocketBase reports its own failures in the body; surface that, not "500". */
 export class PbError extends Error {
@@ -27,7 +49,7 @@ async function pb<T>(
   init: RequestInit & { token?: string } = {},
 ): Promise<T> {
   const { token, headers, ...rest } = init;
-  const res = await fetch(`${PB_URL}/api${path}`, {
+  const res = await fetch(`${PB_API_URL}/api${path}`, {
     ...rest,
     headers: {
       ...(token ? { Authorization: token } : {}),
@@ -307,7 +329,7 @@ export async function updateOrder(
 }
 
 export async function deleteOrder(id: string, token?: string): Promise<void> {
-  await fetch(`${PB_URL}/api/collections/orders/records/${id}`, {
+  await fetch(`${PB_API_URL}/api/collections/orders/records/${id}`, {
     method: "DELETE",
     headers: token ? { Authorization: token } : {},
   });
@@ -370,7 +392,7 @@ async function rawImages(
   init: RequestInit & { token?: string } = {},
 ): Promise<Record<string, unknown>> {
   const { token, ...rest } = init;
-  const res = await fetch(`${PB_URL}/api/collections/raw_images${path}`, {
+  const res = await fetch(`${PB_API_URL}/api/collections/raw_images${path}`, {
     ...rest,
     headers: { ...(token ? { Authorization: token } : {}), ...rest.headers },
     cache: "no-store",
@@ -424,7 +446,7 @@ async function posts(
   init: RequestInit & { token?: string } = {},
 ): Promise<Record<string, unknown>> {
   const { token, ...rest } = init;
-  const res = await fetch(`${PB_URL}/api/collections/${POSTS_COLLECTION}${path}`, {
+  const res = await fetch(`${PB_API_URL}/api/collections/${POSTS_COLLECTION}${path}`, {
     ...rest,
     headers: { ...(token ? { Authorization: token } : {}), ...rest.headers },
     cache: "no-store",

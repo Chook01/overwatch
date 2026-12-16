@@ -1,7 +1,7 @@
 import { headers } from "next/headers";
 import { auth } from "@/auth";
 import { readWebhookStatus } from "@/lib/inboxEvents";
-import { listOrders, PB_URL, PbError } from "@/lib/pocketbase";
+import { listOrders, PB_API_URL, PB_URL, PbError } from "@/lib/pocketbase";
 import {
   DEFAULT_CAPTION_PROMPT, DEFAULT_IMAGE_PROMPT, DEFAULT_PRODUCT_PROMPT,
   DEFAULT_PROMPT, readClientSettings,
@@ -56,6 +56,7 @@ export default async function PostavkePage(props: PageProps<"/postavke">) {
         webhook={{ url: webhookUrl, status: await readWebhookStatus() }}
         connection={connection}
         pbUrl={PB_URL}
+        pbApiUrl={PB_API_URL === PB_URL ? null : PB_API_URL}
         account={{
           name: session?.user?.name ?? "—",
           username: session?.user?.username ?? "—",

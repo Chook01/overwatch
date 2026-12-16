@@ -26,7 +26,11 @@ function Form() {
     if (result?.error) {
       // The cause is never shown: "no such account" and "wrong password" told
       // apart is a way to enumerate who works here.
-      setError("Neispravan e-mail ili lozinka.");
+      setError(
+        result.code === "pocketbase_unavailable"
+          ? "Baza naloga trenutno nije dostupna. Pokušaj ponovno za minutu."
+          : "Neispravan e-mail ili lozinka.",
+      );
       setBusy(false);
       return;
     }

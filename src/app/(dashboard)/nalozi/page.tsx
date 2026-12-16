@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { auth } from "@/auth";
-import { listOrders, PbError, type OrderQuery } from "@/lib/pocketbase";
+import { listOrders, PB_API_URL, PbError, type OrderQuery } from "@/lib/pocketbase";
 import { count, ORDERS } from "@/lib/date";
 import { LOCATION_LABEL, STATUS_ORDER } from "@/lib/labels";
 import type { OrderLocation, OrderStatus } from "@/lib/types";
@@ -52,7 +52,7 @@ export default async function NaloziPage(props: PageProps<"/nalozi">) {
         <p className="mt-1">
           {error instanceof PbError
             ? error.message
-            : `PocketBase nije dostupan na ${process.env.NEXT_PUBLIC_PB_URL ?? ""}`}
+            : `PocketBase nije dostupan na ${PB_API_URL}`}
         </p>
       </div>
     );

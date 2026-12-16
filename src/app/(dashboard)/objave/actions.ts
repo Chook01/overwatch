@@ -10,7 +10,7 @@ import {
 import { readAccounts } from "@/lib/instagramAccounts";
 import {
   deletePost, deleteRawImage, listPosts, listRawImages, postImageUrl,
-  RAW_IMAGE_MAX_BYTES, RAW_IMAGE_TYPES, RawImagesReadOnly, rawImageUrl,
+  internalUrl, RAW_IMAGE_MAX_BYTES, RAW_IMAGE_TYPES, RawImagesReadOnly, rawImageUrl,
   savePost, uploadRawImage,
 } from "@/lib/pocketbase";
 import { MissingCollection, type GeneratedPost } from "@/lib/generatedPosts";
@@ -130,7 +130,7 @@ export async function makePost(rawImageId: string): Promise<MakeState> {
   try {
     // The stored file rather than a thumbnail: the generator works from what
     // it is given, and a 200px thumbnail produces a 200px-worth of detail.
-    const res = await fetch(rawImageUrl(record), {
+    const res = await fetch(internalUrl(rawImageUrl(record)), {
       headers: session.user.pbToken ? { Authorization: session.user.pbToken } : {},
       cache: "no-store",
     });
